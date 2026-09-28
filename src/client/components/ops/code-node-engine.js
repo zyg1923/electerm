@@ -181,15 +181,20 @@ async function runLocalProcess (cmd) {
     throw new Error('本地 fs 不可用')
   }
   try {
-    if (window.pre?.isWin && fs.runWinCmd) {
-      const r = await fs.runWinCmd(cmd.replace(/"/g, '`"'))
-      const stdout = String(r?.stdout || r || '')
-      const stderr = String(r?.stderr || '')
-      return { stdout, stderr, code: stderr && !stdout ? 1 : 0 }
-    }
+    // Prefer Git Bash (bash syntax), fallback to runWinCmd on failure
     const out = await fs.run(cmd)
     return { stdout: String(out || ''), stderr: '', code: 0 }
   } catch (e) {
+    try {
+      if (window.pre?.isWin && fs.runWinCmd) {
+        const r = await fs.runWinCmd(cmd.replace(/"/g, '`"'))
+        const stdout = String(r?.stdout || r || '')
+        const stderr = String(r?.stderr || '')
+        return { stdout, stderr, code: stderr && !stdout ? 1 : 0 }
+      }
+    } catch (e2) {
+      return { stdout: '', stderr: String(e2?.message || e2 || ''), code: 1 }
+    }
     return { stdout: '', stderr: String(e?.message || e || ''), code: 1 }
   }
 }
@@ -711,5 +716,17 @@ case "$ACT" in start|stop|restart|status|reload) ;; *) ACT=status ;; esac
 OUT=$(systemctl "$ACT" "$NAME" 2>&1 | tail -5 | tr '\\n' ' ')
 ACTIVE=$(systemctl is-active "$NAME" 2>/dev/null || echo unknown)
 echo "{\\"service\\": \\"$NAME\\", \\"action\\": \\"$ACT\\", \\"active\\": \\"$ACTIVE\\", \\"out\\": \\"$OUT\\"}"`
+  },
+  {
+    id: 'preset-ssh-env',
+    name: 'SSH 环境信息',
+    language: 'shell',
+    desc: '输出当前服务器用户/主机/IP/当前目录，并给出本机 scp 上传示例',
+    params: [],
+    code: `U=$(whoami)
+H=$(hostname)
+P=$(pwd)
+IPS=$(hostname -I 2>/dev/null | tr -s ' ' ',' | sed 's/,$//')
+echo "{\\"user\\": \\"$U\\", \\"host\\": \\"$H\\", \\"pwd\\": \\"$P\\", \\"ips\\": \\"$IPS\\", \\"home\\": \\"$HOME\\", \\"scp_example\\": \\"scp -P <端口> <本地文件> $U@<IP>:$P/\\"}"`
   }
 ]

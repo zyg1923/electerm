@@ -6,7 +6,7 @@
 export const CURL_METHODS = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD']
 
 function shellSingle (s) {
-  return `'${String(s).replace(/'/g, `'\\''`)}'`
+  return "'" + String(s).replace(/'/g, "'\\''") + "'"
 }
 
 function unquote (s) {
@@ -61,11 +61,69 @@ function emptyForm () {
     url: '',
     method: 'GET',
     headers: [],
+    params: [],
     body: '',
-    bodyType: 'raw',
+    bodyType: 'none',
     timeout: 30,
     followRedirect: true
   }
+}
+
+function splitUrlQuery (u) {
+  const s = String(u || '').trim()
+  const qi = s.indexOf('?')
+  if (qi < 0) return { base: s, query: '' }
+  return { base: s.slice(0, qi), query: s.slice(qi + 1) }
+}
+
+/**
+ * 'a=1&b=2' → [{key:'a', value:'1'}, {key:'b', value:'2'}]
+ */
+export function queryToParams (query) {
+  const params = []
+  String(query || '')
+    .split('&')
+    .map(x => x.trim())
+    .filter(Boolean)
+    .forEach(pair => {
+      const idx = pair.indexOf('=')
+      if (idx < 0) params.push({ key: pair, value: '' })
+      else params.push({ key: pair.slice(0, idx), value: pair.slice(idx + 1) })
+    })
+  return params
+}
+
+/**
+ * [{key:'a', value:'1'}] → 'a=1'
+ */
+export function paramsToQuery (params) {
+  return (params || [])
+    .map(p => {
+      const k = String(p?.key || '').trim()
+      if (!k) return ''
+      const v = String(p?.value ?? '')
+      return v ? `${encodeURIComponent(k)}=${encodeURIComponent(v)}` : encodeURIComponent(k)
+    })
+    .filter(Boolean)
+    .join('&')
+}
+
+/**
+ * Merge URL query params (from the Params editor) into a url.
+ * Existing query in url is kept; same-name keys are overridden by params.
+ */
+export function mergeUrlWithParams (url, params) {
+  const { base, query } = splitUrlQuery(url)
+  const list = queryToParams(query)
+  for (const p of params || []) {
+    const k = String(p?.key || '').trim()
+    if (!k) continue
+    const idx = list.findIndex(x => x.key === k)
+    if (idx >= 0) list[idx] = { key: k, value: String(p.value ?? '') }
+    else list.push({ key: k, value: String(p.value ?? '') })
+  }
+  const q = paramsToQuery(list)
+  return q ? `${base}?${q}` : base
 }
 
 /**
@@ -83,6 +141,8 @@ export function parseCurlCommand (input) {
   }
   const dataParts = []
   let dataIsForm = false
+  let dataIsFormData = false
+  let dataIsBinary = false
   while (i < tokens.length) {
     const t = tokens[i]
     const next = () => {
@@ -105,7 +165,15 @@ export function parseCurlCommand (input) {
       form.followRedirect = true
     } else if (t === '--max-time' || t === '-m') {
       form.timeout = Number(next()) || 30
-    } else if (t === '-d' || t === '--data' || t === '--data-raw' || t === '--data-binary') {
+    } else if (t === '-F' || t === '--form') {
+      dataParts.push(next())
+      dataIsFormData = true
+      if (form.method === 'GET') form.method = 'POST'
+    } else if (t === '--data-binary') {
+      dataParts.push(next())
+      dataIsBinary = true
+      if (form.method === 'GET') form.method = 'POST'
+    } else if (t === '-d' || t === '--data' || t === '--data-raw') {
       dataParts.push(next())
       if (form.method === 'GET') form.method = 'POST'
     } else if (t === '--data-urlencode') {
@@ -136,13 +204,27 @@ export function parseCurlCommand (input) {
         }
       }
     } else if (/^https?:\/\//i.test(t) || (!form.url && t.includes('/'))) {
-      form.url = unquote(t)
+      const u = unquote(t)
+      const { base, query } = splitUrlQuery(u)
+      if (query) {
+        form.url = base
+        form.params = queryToParams(query)
+      } else {
+        form.url = u
+      }
     }
     i++
   }
   if (dataParts.length) {
     form.body = dataParts.join('\n')
-    form.bodyType = dataIsForm ? 'form' : 'raw'
+    if (dataIsFormData) {
+      form.bodyType = 'formdata'
+    } else if (dataIsBinary && dataParts.length === 1 && dataParts[0].startsWith('@')) {
+      form.bodyType = 'binary'
+      form.body = dataParts[0].slice(1)
+    } else {
+      form.bodyType = dataIsForm ? 'form' : 'raw'
+    }
   }
   if (!form.url) {
     throw new Error('未能解析出 URL，请检查 curl 命令')
@@ -154,43 +236,59 @@ export function buildCurlCommand ({
   url = '',
   method = 'GET',
   headers = [],
+  params = [],
   body = '',
-  bodyType = 'raw',
+  bodyType = 'none',
   timeout = 30,
   followRedirect = true
 } = {}) {
-  const u = String(url || '').trim()
-  if (!u) {
+  const u0 = String(url || '').trim()
+  if (!u0) {
     throw new Error('请填写 URL')
   }
-  const parts = ['curl']
+  const u = mergeUrlWithParams(u0, params)
   const m = String(method || 'GET').toUpperCase()
+  const hs = (headers || []).filter(h => String(h.key || '').trim())
+  if (bodyType === 'json' && body && !hs.some(h => /^content-type$/i.test(h.key))) {
+    hs.push({ key: 'Content-Type', value: 'application/json' })
+  }
+  const lines = ['curl']
+  const line = (x) => lines.push(x)
   if (m !== 'GET') {
-    parts.push('-X', m)
+    line(`-X ${m}`)
   }
   if (followRedirect) {
-    parts.push('-L')
+    line('-L')
   }
   if (timeout) {
-    parts.push('--max-time', String(Number(timeout) || 30))
+    line(`--max-time ${String(Number(timeout) || 30)}`)
   }
-  for (const h of headers || []) {
+  for (const h of hs) {
     const k = String(h.key || '').trim()
     if (!k) continue
     const v = String(h.value ?? '')
-    parts.push('-H', shellSingle(`${k}: ${v}`))
+    line(`-H ${shellSingle(`${k}: ${v}`)}`)
   }
-  if (body && m !== 'GET' && m !== 'HEAD') {
+  const hasBody = body && bodyType !== 'none' && m !== 'GET' && m !== 'HEAD'
+  if (hasBody) {
     if (bodyType === 'form') {
-      String(body).split(/\r?\n/).map(l => l.trim()).filter(Boolean).forEach(line => {
-        parts.push('--data-urlencode', shellSingle(line))
+      String(body).split(/\r?\n/).map(l => l.trim()).filter(Boolean).forEach(item => {
+        line(`--data-urlencode ${shellSingle(item)}`)
       })
+    } else if (bodyType === 'formdata') {
+      String(body).split(/\r?\n/).map(l => l.trim()).filter(Boolean).forEach(item => {
+        line(`-F ${shellSingle(item)}`)
+      })
+    } else if (bodyType === 'binary') {
+      line(`--data-binary ${shellSingle('@' + String(body).trim())}`)
     } else {
-      parts.push('--data-binary', shellSingle(body))
+      line(`--data-binary ${shellSingle(body)}`)
     }
   }
-  parts.push(shellSingle(u))
-  return parts.join(' ')
+  line(shellSingle(u))
+  return lines
+    .map((l, i) => (i === 0 ? l : `  ${l}`) + (i < lines.length - 1 ? ' \\' : ''))
+    .join('\n')
 }
 
 function javaString (s) {
@@ -204,14 +302,16 @@ export function buildOkHttpJava ({
   url = '',
   method = 'GET',
   headers = [],
+  params = [],
   body = '',
-  bodyType = 'raw',
+  bodyType = 'none',
   timeout = 30
 } = {}) {
-  const u = String(url || '').trim()
-  if (!u) {
+  const u0 = String(url || '').trim()
+  if (!u0) {
     throw new Error('请填写 URL')
   }
+  const u = mergeUrlWithParams(u0, params)
   const m = String(method || 'GET').toUpperCase()
   const lines = []
   lines.push('OkHttpClient client = new OkHttpClient.Builder()')
@@ -224,8 +324,9 @@ export function buildOkHttpJava ({
   const ct = (headers || []).find(h => /^content-type$/i.test(h.key))
   if (ct?.value) mediaType = ct.value
   else if (bodyType === 'form') mediaType = 'application/x-www-form-urlencoded'
+  else if (bodyType === 'formdata') mediaType = 'multipart/form-data'
 
-  const hasBody = body && m !== 'GET' && m !== 'HEAD'
+  const hasBody = body && bodyType !== 'none' && m !== 'GET' && m !== 'HEAD'
   if (hasBody) {
     const payload = bodyType === 'form'
       ? String(body).split(/\r?\n/).map(l => l.trim()).filter(Boolean).join('&')

@@ -10,7 +10,7 @@ module.exports = exports.default = {
   enableGlobalProxy: false,
   zoom: 1,
   debug: false,
-  theme: 'default',
+  theme: 'rounded-dark',
   syncSetting: {
     lastUpdateTime: Date.now(),
     autoSync: false,

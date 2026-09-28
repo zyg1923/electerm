@@ -118,3 +118,116 @@ export function defaultThemeLight () {
     uiThemeConfig: defaultThemeLightFunc()
   }
 }
+
+/**
+ * Rounded soft dark theme (built-in, rounded & softer visuals).
+ * borderRadius is a custom meta field consumed by store.uiThemeConfig
+ * (antd ConfigProvider token) and by main.jsx css-var injection.
+ */
+const roundedDarkUi = () => {
+  return parsor(`
+main=#191c22
+main-dark=#10131a
+main-light=#242834
+text=#c6ccd8
+text-light=#f0f2f7
+text-dark=#8a93a6
+text-disabled=#5d6575
+primary=#7b8cff
+info=#6cb6ff
+success=#3ecf8e
+error=#ff7a9e
+warn=#ffb86b
+  `)
+}
+
+const roundedDarkTerminal = () => {
+  return {
+    foreground: '#c6ccd8',
+    background: '#191c22',
+    cursor: '#7b8cff',
+    cursorAccent: '#191c22',
+    selectionBackground: 'rgba(123, 140, 255, 0.35)',
+    black: '#3b4252',
+    red: '#e06c75',
+    green: '#98c379',
+    yellow: '#e5c07b',
+    blue: '#61afef',
+    magenta: '#c678dd',
+    cyan: '#56b6c2',
+    white: '#abb2bf',
+    brightBlack: '#5c6370',
+    brightRed: '#ff7a9e',
+    brightGreen: '#69dbb5',
+    brightYellow: '#ffcb8f',
+    brightBlue: '#8fb8ff',
+    brightMagenta: '#e0a6f0',
+    brightCyan: '#7dd8e3',
+    brightWhite: '#e6e9f0'
+  }
+}
+
+const roundedLightUi = () => {
+  return parsor(`
+main=#f5f6fa
+main-dark=#e7e9f0
+main-light=#ffffff
+text=#5b6375
+text-light=#2e3440
+text-dark=#8a91a3
+text-disabled=#a3aabb
+primary=#5b7cfa
+info=#4aa8ff
+success=#22c08d
+error=#f4719e
+warn=#f59e5e
+  `)
+}
+
+const roundedLightTerminal = () => {
+  return {
+    foreground: '#3f4658',
+    background: '#f5f6fa',
+    cursor: '#5b7cfa',
+    cursorAccent: '#f5f6fa',
+    selectionBackground: 'rgba(91, 124, 250, 0.25)',
+    black: '#3b4252',
+    red: '#cf6170',
+    green: '#2e9e6e',
+    yellow: '#b8892e',
+    blue: '#3d6de0',
+    magenta: '#a05bb5',
+    cyan: '#2a9ba3',
+    white: '#5c6370',
+    brightBlack: '#8b93a3',
+    brightRed: '#e05f8f',
+    brightGreen: '#35b57e',
+    brightYellow: '#d19a3f',
+    brightBlue: '#5a83ee',
+    brightMagenta: '#b76fd0',
+    brightCyan: '#35aeb8',
+    brightWhite: '#2e3440'
+  }
+}
+
+export function roundedDarkTheme () {
+  return {
+    id: 'rounded-dark',
+    name: 'Rounded Dark',
+    borderRadius: 16,
+    rounded: true,
+    themeConfig: roundedDarkTerminal(),
+    uiThemeConfig: roundedDarkUi()
+  }
+}
+
+export function roundedLightTheme () {
+  return {
+    id: 'rounded-light',
+    name: 'Rounded Light',
+    borderRadius: 16,
+    rounded: true,
+    themeConfig: roundedLightTerminal(),
+    uiThemeConfig: roundedLightUi()
+  }
+}

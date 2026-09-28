@@ -3,8 +3,9 @@
  */
 
 import { useState } from 'react'
-import { Button, Input, Modal, Space, message } from 'antd'
+import { Button, Modal, Space, message } from 'antd'
 import { ApartmentOutlined, CaretDownOutlined, CaretRightOutlined, UnorderedListOutlined } from '@ant-design/icons'
+import { EnhancedInput, EnhancedTextArea } from './input-tools'
 import { refs } from '../common/ref'
 import { fileTypeMap } from '../../common/constants'
 import resolve from '../../common/resolve'
@@ -26,7 +27,7 @@ const columns = [
 ]
 
 function shellQuote (p) {
-  return `'${String(p).replace(/'/g, `'\\''`)}'`
+  return `'${String(p).replace(/'/g, "'\\''")}'`
 }
 
 function tabOf (tabId) {
@@ -513,7 +514,7 @@ function PathBrowser ({ open, tabId, initial, onClose, onPick, multiple = false 
       <div className='ops-file-editor'>
         {multiHint ? <div className='pd1b font12'>{multiHint}</div> : null}
         <Space className='mg1b' style={{ width: '100%' }}>
-          <Input
+          <EnhancedInput
             style={{ width: 520 }}
             value={pathDraft}
             placeholder='输入路径后回车'
@@ -638,7 +639,7 @@ export default function PathField ({
         multiple
           ? (
             <div className={className} style={{ width: '100%', ...style }}>
-              <Input.TextArea
+              <EnhancedTextArea
                 value={value}
                 placeholder={placeholder || '每行一个路径，可多选'}
                 rows={rows}
@@ -652,7 +653,7 @@ export default function PathField ({
             )
           : (
             <Space.Compact className={className} style={{ width: '100%', ...style }}>
-              <Input
+              <EnhancedInput
                 value={value}
                 placeholder={placeholder}
                 onChange={e => onChange(e.target.value)}

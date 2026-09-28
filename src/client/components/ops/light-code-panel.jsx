@@ -2,9 +2,10 @@
  * Light-code hub: code node + playbook + curl generator + presets.
  */
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   Button,
+  Checkbox,
   Input,
   InputNumber,
   Radio,
@@ -15,8 +16,10 @@ import {
   Tag,
   message
 } from 'antd'
+import { PlusOutlined } from '@ant-design/icons'
 import Modal from '../common/modal'
 import { OpsTabSelect, useOpsTabSelect } from './ops-tab-select'
+import { EnhancedInput, EnhancedTextArea } from './input-tools'
 import {
   CODE_LANGUAGES,
   CODE_PRESETS,
@@ -41,10 +44,20 @@ import {
   JsonToolsTab,
   MultiDownloadTab,
   QuickActionsTab,
-  RsyncTab
+  RsyncTab,
+  extractParamsFromCode,
+  registerJsonToolTab
 } from './light-code-extra'
 import { execCmd } from '../terminal/terminal-apis'
 import { auto } from 'manate/react'
+import * as prettier from 'prettier/standalone'
+import * as prettierPluginBabel from 'prettier/plugins/babel'
+import * as prettierPluginEstree from 'prettier/plugins/estree'
+import * as prettierPluginTypescript from 'prettier/plugins/typescript'
+import * as prettierPluginPostcss from 'prettier/plugins/postcss'
+import * as prettierPluginHtml from 'prettier/plugins/html'
+import * as prettierPluginYaml from 'prettier/plugins/yaml'
+import * as prettierPluginMarkdown from 'prettier/plugins/markdown'
 
 function paramsFromPreset (preset, values) {
   const out = {}
@@ -52,6 +65,144 @@ function paramsFromPreset (preset, values) {
     out[p.key] = values[p.key] ?? p.default ?? ''
   }
   return out
+}
+
+function itemsToText (items) {
+  return (items || [])
+    .map(x => {
+      const k = String(x.key || '').trim()
+      if (!k) return ''
+      const v = String(x.value ?? '')
+      return v ? `${k}=${v}` : k
+    })
+    .filter(Boolean)
+    .join('\n')
+}
+
+function textToItems (text) {
+  return String(text || '')
+    .split(/\r?\n/)
+    .map(l => l.trim())
+    .filter(Boolean)
+    .map(l => {
+      const idx = l.indexOf('=')
+      if (idx < 0) return { key: l, value: '' }
+      return { key: l.slice(0, idx).trim(), value: l.slice(idx + 1) }
+    })
+}
+
+/**
+ * prettier standalone parser mapping by code language id.
+ * python / shell / lua have no official prettier parser:
+ * python falls back to basic cleanup, others show unsupported hint.
+ */
+const PRETTIER_FORMATTERS = {
+  javascript: { parser: 'babel', plugins: [prettierPluginBabel, prettierPluginEstree], label: 'JavaScript' },
+  js: { parser: 'babel', plugins: [prettierPluginBabel, prettierPluginEstree], label: 'JavaScript' },
+  jsx: { parser: 'babel', plugins: [prettierPluginBabel, prettierPluginEstree], label: 'JSX' },
+  mjs: { parser: 'babel', plugins: [prettierPluginBabel, prettierPluginEstree], label: 'JavaScript' },
+  cjs: { parser: 'babel', plugins: [prettierPluginBabel, prettierPluginEstree], label: 'JavaScript' },
+  typescript: { parser: 'typescript', plugins: [prettierPluginTypescript, prettierPluginEstree], label: 'TypeScript' },
+  ts: { parser: 'typescript', plugins: [prettierPluginTypescript, prettierPluginEstree], label: 'TypeScript' },
+  tsx: { parser: 'typescript', plugins: [prettierPluginTypescript, prettierPluginEstree], label: 'TSX' },
+  json: { parser: 'json', plugins: [prettierPluginBabel], label: 'JSON' },
+  jsonc: { parser: 'json', plugins: [prettierPluginBabel], label: 'JSONC' },
+  css: { parser: 'css', plugins: [prettierPluginPostcss], label: 'CSS' },
+  less: { parser: 'less', plugins: [prettierPluginPostcss], label: 'Less' },
+  scss: { parser: 'scss', plugins: [prettierPluginPostcss], label: 'SCSS' },
+  html: { parser: 'html', plugins: [prettierPluginHtml], label: 'HTML' },
+  vue: { parser: 'vue', plugins: [prettierPluginHtml], label: 'Vue' },
+  yaml: { parser: 'yaml', plugins: [prettierPluginYaml], label: 'YAML' },
+  yml: { parser: 'yaml', plugins: [prettierPluginYaml], label: 'YAML' },
+  markdown: { parser: 'markdown', plugins: [prettierPluginMarkdown], label: 'Markdown' },
+  md: { parser: 'markdown', plugins: [prettierPluginMarkdown], label: 'Markdown' }
+}
+
+/** Basic cleanup for languages without a prettier parser (python). */
+function basicCleanCode (src) {
+  const lines = String(src || '').split(/\r?\n/).map(l => l.replace(/[ \t]+$/g, ''))
+  while (lines.length && !lines[lines.length - 1].trim()) lines.pop()
+  return lines.join('\n') + '\n'
+}
+
+function stepParamsToRows (params) {
+  const p = params && typeof params === 'object' && !Array.isArray(params) ? params : {}
+  return Object.keys(p).map(k => ({ key: k, value: p[k] != null ? String(p[k]) : '' }))
+}
+
+function rowsToStepParams (rows) {
+  const out = {}
+  for (const r of rows || []) {
+    const k = String(r.key || '').trim()
+    if (k) out[k] = String(r.value ?? '')
+  }
+  return out
+}
+
+/**
+ * Apifox-style line editor: one key-value row per line, editable inline,
+ * Enter on the last row appends a new row, each row removable.
+ */
+function KeyValueRows ({
+  value = [],
+  onChange,
+  keyPlaceholder = 'Key',
+  valuePlaceholder = 'Value',
+  addLabel = '添加参数',
+  valueWidth = 260
+}) {
+  // 半受控：本地 state 承载行数据，保证「添加参数」新增的空 key 行能立即显示；
+  // 外部 value 回流时若与「本地已填写的非空行」一致（即来自本次编辑的受控回写），
+  // 保留本地行（含空行），避免被对象化转换（rowsToStepParams 过滤空 key）覆盖导致新增行消失。
+  const [rows, setRows] = useState(() => (Array.isArray(value) ? value : []))
+  useEffect(() => {
+    const ext = Array.isArray(value) ? value : []
+    setRows(prev => {
+      const prevFilled = prev.filter(r => String(r.key || '').trim())
+      const same = prevFilled.length === ext.length &&
+        prevFilled.every((r, i) => r.key === ext[i].key && r.value === ext[i].value)
+      return same ? prev : ext
+    })
+  }, [value])
+  function commit (next) {
+    setRows(next)
+    onChange(next)
+  }
+  function patch (i, patch) {
+    const next = rows.slice()
+    next[i] = { ...(next[i] || {}), ...patch }
+    commit(next)
+  }
+  function removeRow (i) {
+    commit(rows.filter((_, j) => j !== i))
+  }
+  function addRow () {
+    commit([...rows, { key: '', value: '' }])
+  }
+  return (
+    <div className='mg1b'>
+      {rows.map((r, i) => (
+        <Space key={i} className='mg1b' style={{ display: 'flex' }}>
+          <Input
+            style={{ width: 180 }}
+            value={r.key || ''}
+            placeholder={keyPlaceholder}
+            onChange={e => patch(i, { key: e.target.value })}
+            onPressEnter={i === rows.length - 1 ? addRow : undefined}
+          />
+          <Input
+            style={{ width: valueWidth }}
+            value={r.value ?? ''}
+            placeholder={valuePlaceholder}
+            onChange={e => patch(i, { value: e.target.value })}
+            onPressEnter={i === rows.length - 1 ? addRow : undefined}
+          />
+          <Button size='small' onClick={() => removeRow(i)}>删</Button>
+        </Space>
+      ))}
+      <Button size='small' type='dashed' icon={<PlusOutlined />} onClick={addRow}>{addLabel}</Button>
+    </div>
+  )
 }
 
 function CodeRunTab () {
@@ -101,10 +252,13 @@ function CodeRunTab () {
   async function doRun (params, skipDanger) {
     setRunning(true)
     setBatch(null)
+    const startedAt = Date.now()
     try {
       if (execTarget === 'local' || selectedTabIds.length <= 1) {
+        const targetTabId = execTarget === 'local' ? 'local' : selectedTabIds[0]
+        const tab = (window.store.tabs || []).find(t => t.id === targetTabId)
         const r = await runCodeOnTab({
-          tabId: execTarget === 'local' ? 'local' : selectedTabIds[0],
+          tabId: targetTabId,
           language,
           code,
           params,
@@ -114,6 +268,22 @@ function CodeRunTab () {
           execTarget
         })
         setResult(r)
+        window.store.addQuickRunLog?.({
+          category: 'code',
+          name: execTarget === 'local' ? '本机代码执行' : '代码执行',
+          params,
+          host: execTarget === 'local' ? '本机' : (tab?.host || tab?.title || targetTabId),
+          startedAt,
+          endedAt: Date.now(),
+          durationMs: Date.now() - startedAt,
+          success: r.success,
+          result: {
+            output: r.output,
+            raw_stdout: String(r.raw_stdout || '').slice(0, 500),
+            raw_stderr: String(r.raw_stderr || '').slice(0, 500)
+          },
+          detail: { code: code.slice(0, 1000), language, workDir: workDir || '', execTarget, timeoutMs: timeoutMs * 1000 }
+        })
         message[r.success ? 'success' : 'error'](r.success ? '执行完成' : (r.raw_stderr || '执行失败'))
       } else {
         const b = await runCodeBatch({
@@ -130,6 +300,18 @@ function CodeRunTab () {
         })
         setBatch(b)
         setResult(b.results?.[0] || null)
+        window.store.addQuickRunLog?.({
+          category: 'code',
+          name: `批量执行 (${selectedTabIds.length})`,
+          params,
+          host: (b.results || []).map(x => x.host).filter(Boolean).join(', ') || selectedTabIds.join(','),
+          startedAt,
+          endedAt: Date.now(),
+          durationMs: Date.now() - startedAt,
+          success: b.failed === 0,
+          result: { success: b.success, failed: b.failed, total: b.total, results: (b.results || []).slice(0, 10) },
+          detail: { code: code.slice(0, 1000), language, workDir: workDir || '', execTarget: 'remote', timeoutMs: timeoutMs * 1000, concurrency }
+        })
         message.info(`批量完成：成功 ${b.success} / 失败 ${b.failed}`)
       }
     } catch (err) {
@@ -150,6 +332,47 @@ function CodeRunTab () {
     }
     setParamsJson(JSON.stringify(obj, null, 2))
     message.success('已加载预设: ' + p.name)
+  }
+
+  async function doFormatCode () {
+    const src = String(code || '')
+    if (!src.trim()) return
+    // 1) 代码内容本身是合法 JSON → 直接用 JSON.stringify 格式化（不依赖语言选择）
+    try {
+      const obj = JSON.parse(src)
+      setCode(JSON.stringify(obj, null, 2))
+      message.success('代码已按 JSON 格式化')
+      return
+    } catch (e) { /* 非 JSON，继续按语言分派 */ }
+    // 2) prettier 支持的语言 → 按语言类型选 parser 格式化
+    const conf = PRETTIER_FORMATTERS[language]
+    if (conf) {
+      try {
+        const out = await prettier.format(src, {
+          parser: conf.parser,
+          plugins: conf.plugins,
+          semi: true,
+          singleQuote: false,
+          trailingComma: 'es5',
+          printWidth: 100,
+          tabWidth: 2
+        })
+        setCode(out)
+        message.success(`代码已按 ${conf.label} 格式化`)
+      } catch (err) {
+        message.error(`格式化失败: ${String(err?.message || err).slice(0, 200)}`)
+      }
+      return
+    }
+    // 3) Python 无官方 prettier 插件 → 基础整理（去尾随空格、统一换行）
+    if (language === 'python') {
+      setCode(basicCleanCode(src))
+      message.info('Python 暂无官方 prettier 插件，已做基础整理（去尾随空格/统一换行）')
+      return
+    }
+    // 4) 其余语言（shell / lua 等）暂无格式化方案
+    const label = CODE_LANGUAGES.find(x => x.id === language)?.label || language
+    message.info(`暂不支持 ${label} 自动格式化（支持 JS/TS/JSON/CSS/HTML/YAML/Markdown；Python 为基础整理）`)
   }
 
   async function onRetryFailed () {
@@ -211,9 +434,10 @@ function CodeRunTab () {
             ? '本机执行'
             : (selectedTabIds.length > 1 ? `批量执行 (${selectedTabIds.length})` : '执行')}
         </Button>
+        <Button onClick={doFormatCode}>格式化</Button>
       </Space>
       <div className='pd1b font12'>代码（Python/JS 用 ctx；Shell 可用 {'{{work_dir}}'} {'{{params.xxx}}'}）</div>
-      <Input.TextArea
+      <EnhancedTextArea
         rows={12}
         value={code}
         onChange={e => setCode(e.target.value)}
@@ -221,12 +445,13 @@ function CodeRunTab () {
         style={{ fontFamily: 'monospace' }}
       />
       <div className='pd1b font12'>params（JSON）</div>
-      <Input.TextArea
+      <EnhancedTextArea
         rows={4}
         value={paramsJson}
         onChange={e => setParamsJson(e.target.value)}
         className='mg1b'
         style={{ fontFamily: 'monospace' }}
+        tools={['clear', 'copy', 'paste', 'pastePlain', 'timestamp', 'jsonFormat', 'jsonCompress']}
       />
       {batch
         ? (
@@ -292,6 +517,8 @@ function PlaybookTabInner () {
   const editing = draft || current
   const [running, setRunning] = useState(false)
   const [timeline, setTimeline] = useState([])
+  const [pbPending, setPbPending] = useState(null)
+  const [pbForm, setPbForm] = useState({})
 
   function ensureDraft () {
     if (draft) return draft
@@ -313,7 +540,7 @@ function PlaybookTabInner () {
     const saved = savePlaybook(d)
     setDraft(null)
     setCurrentId(saved.id)
-    message.success('剧本已保存')
+    message.success('脚本已保存')
   }
 
   function onNew () {
@@ -323,14 +550,56 @@ function PlaybookTabInner () {
     setCurrentId(pb.id)
   }
 
-  async function onRun () {
+  function collectStepParams (pb) {
+    const names = new Set()
+    const defMap = {}
+    for (const s of pb?.steps || []) {
+      const src = s.type === 'command' ? s.command : s.code
+      for (const n of extractParamsFromCode(src)) {
+        names.add(n)
+        if (defMap[n] == null && s.params?.[n] != null) defMap[n] = s.params[n]
+      }
+    }
+    return { names: [...names], defMap }
+  }
+
+  function onRun () {
     const pb = draft || current
-    if (!pb) return message.warning('没有剧本')
+    if (!pb) return message.warning('没有脚本')
     if (!selectedTabIds.length) return message.warning('请选择机器')
+    const { names, defMap } = collectStepParams(pb)
+    if (names.length) {
+      const init = {}
+      for (const n of names) init[n] = defMap[n] ?? ''
+      setPbForm(init)
+      setPbPending({ names })
+      return
+    }
+    runPlaybookNow(pb, {})
+  }
+
+  async function runPlaybookNow (pb, values) {
+    const target = {
+      ...pb,
+      steps: (pb.steps || []).map(s => {
+        const src = s.type === 'command' ? s.command : s.code
+        const used = extractParamsFromCode(src)
+        const params = { ...(s.params || {}) }
+        let changed = false
+        for (const n of used) {
+          if (values && values[n] !== undefined) {
+            params[n] = values[n]
+            changed = true
+          }
+        }
+        return changed ? { ...s, params } : s
+      })
+    }
     setRunning(true)
     setTimeline([])
+    const startedAt = Date.now()
     try {
-      const r = await runPlaybook(pb, {
+      const r = await runPlaybook(target, {
         tabIds: selectedTabIds,
         defaultTabId: selectedTabIds[0],
         onStep: (entry) => {
@@ -343,8 +612,32 @@ function PlaybookTabInner () {
           })
         }
       })
-      message[r.success ? 'success' : 'warning'](r.success ? '剧本执行完成' : '剧本未全部成功')
+      window.store.addQuickRunLog?.({
+        category: 'playbook',
+        name: `编排脚本：${target.name || target.id}`,
+        params: (target.steps || []).map(s => ({ step: s.name || s.id, params: s.params || {} })),
+        host: selectedTabIds.join(','),
+        startedAt,
+        endedAt: Date.now(),
+        durationMs: Date.now() - startedAt,
+        success: !!r.success,
+        result: { success: r.success, failed: r.failed, total: r.total, results: (r.results || []).slice(0, 10) },
+        detail: { steps: (target.steps || []).map(s => ({ name: s.name || s.id, type: s.type, code: String(s.code || '').slice(0, 500), params: s.params || {} })) }
+      })
+      message[r.success ? 'success' : 'warning'](r.success ? '脚本执行完成' : '脚本未全部成功')
     } catch (err) {
+      window.store.addQuickRunLog?.({
+        category: 'playbook',
+        name: `编排脚本：${target.name || target.id}`,
+        params: (target.steps || []).map(s => ({ step: s.name || s.id, params: s.params || {} })),
+        host: selectedTabIds.join(','),
+        startedAt,
+        endedAt: Date.now(),
+        durationMs: Date.now() - startedAt,
+        success: false,
+        result: { stderr: String(err?.message || err).slice(0, 500) },
+        detail: { steps: (target.steps || []).map(s => ({ name: s.name || s.id, type: s.type, code: String(s.code || '').slice(0, 500), params: s.params || {} })) }
+      })
       message.error(String(err?.message || err))
     } finally {
       setRunning(false)
@@ -354,7 +647,7 @@ function PlaybookTabInner () {
   if (!editing) {
     return (
       <div>
-        <Button type='primary' onClick={onNew}>新建剧本</Button>
+        <Button type='primary' onClick={onNew}>新建脚本</Button>
       </div>
     )
   }
@@ -385,13 +678,13 @@ function PlaybookTabInner () {
         >
           删除
         </Button>
-        <Button type='primary' loading={running} onClick={onRun}>执行剧本</Button>
+        <Button type='primary' loading={running} onClick={onRun}>执行脚本</Button>
       </Space>
       <Input
         className='mg1b'
         value={editing.name}
         onChange={e => patchDraft(d => { d.name = e.target.value; return d })}
-        placeholder='剧本名称'
+        placeholder='脚本名称'
       />
       <Input
         className='mg1b'
@@ -443,16 +736,6 @@ function PlaybookTabInner () {
                 />
                 )
               : null}
-            <Select
-              style={{ width: 180 }}
-              allowClear
-              placeholder='指定机器(默认所选)'
-              value={step.tabId || undefined}
-              onChange={v => patchDraft(d => { d.steps[i].tabId = v || ''; return d })}
-              options={(window.store.tabs || [])
-                .filter(t => t.host)
-                .map(t => ({ value: t.id, label: t.title || t.host }))}
-            />
             <Button
               size='small'
               danger
@@ -464,6 +747,7 @@ function PlaybookTabInner () {
               删步骤
             </Button>
           </Space>
+          <div className='font12 pd1b'>{step.type === 'command' ? '步骤命令' : '步骤内容/命令'}</div>
           <Input.TextArea
             rows={4}
             value={step.type === 'command' ? step.command : step.code}
@@ -474,6 +758,15 @@ function PlaybookTabInner () {
             })}
             style={{ fontFamily: 'monospace' }}
             placeholder={step.type === 'command' ? '远程命令' : '代码'}
+          />
+          <div className='font12 pd1t pd1b'>步骤参数（代码中写 {'{{params.参数名}}'} 自动注入，可添加/删除行）</div>
+          <KeyValueRows
+            value={stepParamsToRows(step.params)}
+            onChange={rows => patchDraft(d => { d.steps[i].params = rowsToStepParams(rows); return d })}
+            keyPlaceholder='参数名'
+            valuePlaceholder='默认值'
+            addLabel='添加参数'
+            valueWidth={300}
           />
         </div>
       ))}
@@ -514,6 +807,46 @@ function PlaybookTabInner () {
           />
           )
         : null}
+      <Modal
+        open={!!pbPending}
+        title={`传参执行：${editing?.name || ''}`}
+        width={520}
+        onCancel={() => setPbPending(null)}
+        footer={(
+          <Space>
+            <Button onClick={() => setPbPending(null)}>取消</Button>
+            <Button
+              type='primary'
+              onClick={() => {
+                const values = { ...pbForm }
+                const pb0 = draft || current
+                setPbPending(null)
+                if (pb0) runPlaybookNow(pb0, values)
+              }}
+            >
+              传参并执行
+            </Button>
+          </Space>
+        )}
+      >
+        {pbPending
+          ? (
+            <div>
+              <div className='pd1b font12'>检测到 {pbPending.names.length} 个入参（{'{{params.xxx}}'} 占位符）：</div>
+              {pbPending.names.map(n => (
+                <div key={n} className='mg1b'>
+                  <EnhancedInput
+                    addonBefore={n}
+                    value={pbForm[n] ?? ''}
+                    onChange={e => setPbForm(prev => ({ ...prev, [n]: e.target.value }))}
+                    placeholder={`参数 ${n}`}
+                  />
+                </div>
+              ))}
+            </div>
+            )
+          : null}
+      </Modal>
     </div>
   )
 }
@@ -525,9 +858,12 @@ function CurlTab () {
   const [url, setUrl] = useState('http://127.0.0.1:8080/health')
   const [method, setMethod] = useState('GET')
   const [headers, setHeaders] = useState([{ key: 'Accept', value: 'application/json' }])
+  const [params, setParams] = useState([])
   const [body, setBody] = useState('')
+  const [bodyItems, setBodyItems] = useState([])
   const [bodyType, setBodyType] = useState('raw')
   const [timeout, setTimeoutSec] = useState(30)
+  const [timeoutOn, setTimeoutOn] = useState(true)
   const [follow, setFollow] = useState(true)
   const [cmd, setCmd] = useState('')
   const [okhttp, setOkhttp] = useState('')
@@ -536,17 +872,37 @@ function CurlTab () {
   const [running, setRunning] = useState(false)
 
   function formState () {
-    return { url, method, headers, body, bodyType, timeout, followRedirect: follow }
+    let b = body
+    if (bodyType === 'form' || bodyType === 'formdata') {
+      b = itemsToText(bodyItems)
+    }
+    return { url, method, headers, params, body: b, bodyType, timeout: timeoutOn ? timeout : 0, followRedirect: follow }
   }
 
   function applyForm (f) {
     setUrl(f.url || '')
     setMethod(f.method || 'GET')
     setHeaders(f.headers?.length ? f.headers : [])
+    setParams(f.params?.length ? f.params : [])
     setBody(f.body || '')
     setBodyType(f.bodyType || 'raw')
+    if (f.bodyType === 'form' || f.bodyType === 'formdata') {
+      setBodyItems(textToItems(f.body || ''))
+    } else {
+      setBodyItems([])
+    }
     setTimeoutSec(f.timeout || 30)
+    setTimeoutOn(!!f.timeout && f.timeout > 0)
     setFollow(f.followRedirect !== false)
+  }
+
+  function changeBodyType (t) {
+    if ((t === 'form' || t === 'formdata') && bodyType !== 'form' && bodyType !== 'formdata') {
+      setBodyItems(textToItems(body))
+    } else if ((bodyType === 'form' || bodyType === 'formdata') && t !== 'form' && t !== 'formdata') {
+      setBody(itemsToText(bodyItems))
+    }
+    setBodyType(t)
   }
 
   function refresh () {
@@ -599,20 +955,58 @@ function CurlTab () {
 
   async function runRemote () {
     let c = cmd
+    let f
     try {
-      c = buildCurlCommand(formState())
+      f = formState()
+      c = buildCurlCommand(f)
       setCmd(c)
     } catch (e) {
       return message.warning(e.message)
     }
     if (!selectedTabIds[0]) return message.warning('请选择机器')
+    const tab = (window.store.tabs || []).find(t => t.id === selectedTabIds[0])
+    const host = tab?.host || tab?.title || selectedTabIds[0]
     setRunning(true)
+    const startedAt = Date.now()
+    let logOk = false
+    let logOut = ''
+    let logErr = ''
     try {
       const r = await execCmd(selectedTabIds[0], c, (timeout + 5) * 1000, { silent: true })
-      setOut(String(r?.stdout || r?.out || r?.stderr || ''))
+      logOk = !(r?.stderr && !r?.stdout)
+      logOut = String(r?.stdout || r?.out || '')
+      logErr = String(r?.stderr || '')
+      setOut(logOut + (logErr ? '\n' + logErr : ''))
       window.store.addOpsAuditLog?.({ action: 'curl-run', detail: { cmd: c } })
+      window.store.addQuickRunLog?.({
+        category: 'curl',
+        name: 'curl 远程执行',
+        params: {},
+        host,
+        link: f.url,
+        startedAt,
+        endedAt: Date.now(),
+        durationMs: Date.now() - startedAt,
+        success: logOk,
+        result: { stdout: logOut.slice(0, 500), stderr: logErr.slice(0, 500) },
+        detail: { cmd: c, method: f.method, url: f.url, headers: f.headers, params: f.params, bodyType: f.bodyType, timeout: f.timeout, followRedirect: f.followRedirect }
+      })
       message.success('已在远程执行')
     } catch (err) {
+      logErr = String(err?.message || err)
+      window.store.addQuickRunLog?.({
+        category: 'curl',
+        name: 'curl 远程执行',
+        params: {},
+        host,
+        link: f.url,
+        startedAt,
+        endedAt: Date.now(),
+        durationMs: Date.now() - startedAt,
+        success: false,
+        result: { stderr: logErr.slice(0, 500) },
+        detail: { cmd: c, method: f.method, url: f.url, headers: f.headers, params: f.params, bodyType: f.bodyType, timeout: f.timeout, followRedirect: f.followRedirect }
+      })
       message.error(String(err?.message || err))
     } finally {
       setRunning(false)
@@ -630,45 +1024,52 @@ function CurlTab () {
           options={CURL_METHODS.map(m => ({ value: m, label: m }))}
         />
         <Input style={{ width: 360 }} value={url} onChange={e => setUrl(e.target.value)} placeholder='URL' />
-        <InputNumber min={1} max={300} value={timeout} onChange={v => setTimeoutSec(v || 30)} addonBefore='超时' />
+        <Checkbox checked={timeoutOn} onChange={e => setTimeoutOn(e.target.checked)}>超时</Checkbox>
+        {timeoutOn
+          ? <InputNumber min={1} max={300} value={timeout} onChange={v => setTimeoutSec(v || 30)} addonBefore='秒' />
+          : null}
         <Radio.Group value={follow} onChange={e => setFollow(e.target.value)}>
           <Radio value>跟随重定向</Radio>
           <Radio value={false}>不跟随</Radio>
         </Radio.Group>
       </Space>
+      <div className='pd1b font12'>Params（URL 查询参数，自动拼接到请求地址）</div>
+      <KeyValueRows value={params} onChange={setParams} keyPlaceholder='参数名' valuePlaceholder='参数值' addLabel='添加参数' />
       <div className='pd1b font12'>Headers</div>
-      {(headers || []).map((h, i) => (
-        <Space key={i} className='mg1b'>
-          <Input
-            style={{ width: 160 }}
-            value={h.key}
-            placeholder='Key'
-            onChange={e => {
-              const next = headers.slice()
-              next[i] = { ...next[i], key: e.target.value }
-              setHeaders(next)
-            }}
-          />
-          <Input
-            style={{ width: 240 }}
-            value={h.value}
-            placeholder='Value'
-            onChange={e => {
-              const next = headers.slice()
-              next[i] = { ...next[i], value: e.target.value }
-              setHeaders(next)
-            }}
-          />
-          <Button size='small' onClick={() => setHeaders(headers.filter((_, j) => j !== i))}>删</Button>
-        </Space>
-      ))}
-      <Button size='small' className='mg1b' onClick={() => setHeaders([...headers, { key: '', value: '' }])}>加 Header</Button>
+      <KeyValueRows value={headers} onChange={setHeaders} keyPlaceholder='Header 名' valuePlaceholder='Header 值' addLabel='添加 Header' valueWidth={280} />
       <div className='pd1b font12'>Body</div>
-      <Radio.Group className='mg1b' value={bodyType} onChange={e => setBodyType(e.target.value)}>
+      <Radio.Group className='mg1b' value={bodyType} onChange={e => changeBodyType(e.target.value)}>
+        <Radio value='none'>none</Radio>
         <Radio value='raw'>raw</Radio>
-        <Radio value='form'>form (每行 key=value)</Radio>
+        <Radio value='json'>json</Radio>
+        <Radio value='form'>form (key=value)</Radio>
+        <Radio value='formdata'>form-data (key=@文件)</Radio>
+        <Radio value='binary'>binary (文件路径)</Radio>
       </Radio.Group>
-      <Input.TextArea rows={4} className='mg1b' value={body} onChange={e => setBody(e.target.value)} />
+      {bodyType === 'none'
+        ? <div className='mg1b font12' style={{ opacity: 0.5 }}>不发送请求体</div>
+        : bodyType === 'binary'
+          ? <EnhancedInput className='mg1b' value={body} onChange={e => setBody(e.target.value)} placeholder='文件路径，如 /tmp/a.png' addonBefore='文件' />
+          : bodyType === 'form' || bodyType === 'formdata'
+            ? <KeyValueRows value={bodyItems} onChange={setBodyItems} keyPlaceholder='参数名' valuePlaceholder={bodyType === 'formdata' ? 'value 或 @文件路径' : '参数值'} addLabel='添加参数' />
+            : bodyType === 'json'
+              ? <EnhancedTextArea
+                  rows={4}
+                  className='mg1b'
+                  value={body}
+                  onChange={e => setBody(e.target.value)}
+                  placeholder='JSON 文本'
+                  style={{ fontFamily: 'monospace' }}
+                  tools={['clear', 'copy', 'paste', 'pastePlain', 'timestamp', 'jsonFormat', 'jsonCompress']}
+                />
+              : <EnhancedTextArea
+                  rows={4}
+                  className='mg1b'
+                  value={body}
+                  onChange={e => setBody(e.target.value)}
+                  placeholder='请求体文本'
+                  style={{ fontFamily: 'monospace' }}
+                />}
       <Space wrap className='mg1b'>
         <Button onClick={refresh}>生成 curl</Button>
         <Button
@@ -744,7 +1145,10 @@ function PresetTab () {
     if (!selectedTabIds[0]) return message.warning('请选择机器')
     const values = paramMap[preset.id] || {}
     const params = paramsFromPreset(preset, values)
+    const tab = (window.store.tabs || []).find(t => t.id === selectedTabIds[0])
+    const host = tab?.host || tab?.title || selectedTabIds[0]
     setRunning(preset.id)
+    const startedAt = Date.now()
     try {
       const r = await runCodeOnTab({
         tabId: selectedTabIds[0],
@@ -754,8 +1158,36 @@ function PresetTab () {
         timeoutMs: 60000
       })
       setLast(r)
+      window.store.addQuickRunLog?.({
+        category: 'preset',
+        name: `预设脚本：${preset.name}`,
+        params,
+        host,
+        startedAt,
+        endedAt: Date.now(),
+        durationMs: Date.now() - startedAt,
+        success: r.success,
+        result: {
+          output: r.output,
+          raw_stdout: String(r.raw_stdout || '').slice(0, 500),
+          raw_stderr: String(r.raw_stderr || '').slice(0, 500)
+        },
+        detail: { presetId: preset.id, code: preset.code.slice(0, 1000), language: preset.language }
+      })
       message[r.success ? 'success' : 'error'](r.success ? '完成' : (r.raw_stderr || '失败'))
     } catch (err) {
+      window.store.addQuickRunLog?.({
+        category: 'preset',
+        name: `预设脚本：${preset.name}`,
+        params,
+        host,
+        startedAt,
+        endedAt: Date.now(),
+        durationMs: Date.now() - startedAt,
+        success: false,
+        result: { stderr: String(err?.message || err).slice(0, 500) },
+        detail: { presetId: preset.id, code: preset.code.slice(0, 1000), language: preset.language }
+      })
       message.error(String(err?.message || err))
     } finally {
       setRunning('')
@@ -771,9 +1203,9 @@ function PresetTab () {
           <div className='font12 pd1b'>{p.desc} · {p.language}</div>
           <Space wrap className='mg1b'>
             {(p.params || []).map(param => (
-              <Input
+              <EnhancedInput
                 key={param.key}
-                style={{ width: 200 }}
+                style={{ width: 240 }}
                 addonBefore={param.label}
                 value={(paramMap[p.id] || {})[param.key] ?? param.default}
                 onChange={e => setParamMap(prev => ({
@@ -794,13 +1226,17 @@ function PresetTab () {
 }
 
 export default auto(function LightCodePanel () {
+  const [activeKey, setActiveKey] = useState('quick')
+  useEffect(() => { registerJsonToolTab(setActiveKey) }, [])
   return (
     <Tabs
       size='small'
+      activeKey={activeKey}
+      onChange={setActiveKey}
       items={[
         { key: 'quick', label: '快捷操作', children: <QuickActionsTab /> },
         { key: 'code', label: '代码执行', children: <CodeRunTab /> },
-        { key: 'playbook', label: '编排剧本', children: <PlaybookTab /> },
+        { key: 'playbook', label: '编排脚本', children: <PlaybookTab /> },
         { key: 'preset', label: '预设脚本', children: <PresetTab /> },
         { key: 'curl', label: 'curl 生成器', children: <CurlTab /> },
         { key: 'rsync', label: 'rsync 生成器', children: <RsyncTab /> },

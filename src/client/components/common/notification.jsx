@@ -83,20 +83,33 @@ export function NotificationContainer () {
     return () => window.removeEventListener(NOTIFICATION_EVENT, handler)
   }, [])
 
+  const renderList = list => list.map(notif => (
+    <NotificationItem
+      key={notif.key}
+      message={notif.message || notif.type}
+      descriptions={notif.descriptions}
+      type={notif.type}
+      duration={notif.duration}
+      count={notif.count || 1}
+      onClose={() => removeNotification(notif.key)}
+    />
+  ))
+
+  const leftNots = nots.filter(n => n.placement === 'bottom-left')
+  const defaultNots = nots.filter(n => n.placement !== 'bottom-left')
   return (
-    <div className='notification-container'>
-      {nots.map(notif => (
-        <NotificationItem
-          key={notif.key}
-          message={notif.message || notif.type}
-          descriptions={notif.descriptions}
-          type={notif.type}
-          duration={notif.duration}
-          count={notif.count || 1}
-          onClose={() => removeNotification(notif.key)}
-        />
-      ))}
-    </div>
+    <>
+      <div className='notification-container'>
+        {renderList(defaultNots)}
+      </div>
+      {leftNots.length
+        ? (
+          <div className='notification-container is-bottom-left'>
+            {renderList(leftNots)}
+          </div>
+          )
+        : null}
+    </>
   )
 }
 

@@ -574,7 +574,7 @@ export default auto(function OpsFileEditorModal () {
             : null
         }
         <div className='font12 mg1b' style={{ opacity: 0.75 }}>
-          Ctrl+F 搜索，Ctrl+R 打开或关闭替换，F3 / Shift+F3 上一个下一个，Ctrl+Shift+U 大小写切换（有大写又有小写时先全部变成大写），Ctrl+Shift+L 小写，Ctrl+D 复制当前行，Ctrl+Shift+K 删除当前行，Ctrl+Z 撤回，Ctrl+Shift+Z 恢复
+          Ctrl+F 打开或关闭搜索，Ctrl+R 打开或关闭替换，F3 / Shift+F3 上一个下一个，Ctrl+Shift+U 大小写切换（有大写又有小写时先全部变成大写），Ctrl+Shift+L 小写，Ctrl+D 复制当前行，Ctrl+Shift+K 删除当前行，Ctrl+Z 撤回，Ctrl+Shift+Z 恢复
         </div>
         <div className='ops-editor-box'>
           {

@@ -198,9 +198,19 @@ export const initMixin = {
         path = base + '/' + path
       }
     }
+    // Let the command really run once so the shell history keeps it,
+    // then interrupt it and open the GUI editor instead.
+    this._viInterceptPending = true
     try {
-      this.socket?.send?.('\x15')
+      this.socket?.send?.(raw + '\r')
     } catch (e) {}
+    const interruptSeq = parsed.editor === 'cat' ? '\x03' : '\x1b:q!\r'
+    setTimeout(() => {
+      try {
+        this.socket?.send?.(interruptSeq)
+      } catch (e) {}
+      this._viInterceptPending = false
+    }, 300)
     import('../../ops/ops-file-editor.jsx').then(({ openOpsFileEditor }) => {
       openOpsFileEditor({
         tabId: this.props.tab?.id,
@@ -214,13 +224,14 @@ export const initMixin = {
     const enabled = this.props.config?.opsViIntercept !== false &&
       window.store.opsViIntercept !== false
     if (!enabled) return
+    if (this._viInterceptPending) return
     // dynamic import avoid cycle
     import('../../ops/ops-file-editor.jsx').then(({ parseViCommand, openOpsFileEditor }) => {
       const parsed = parseViCommand(cmd)
       if (!parsed) return
       // interrupt raw vim if it already started
       try {
-        this.attachAddon?._sendData('\x03')
+        this.attachAddon?._sendData(parsed.editor === 'cat' ? '\x03' : '\x1b:q!\r')
       } catch (e) {}
       const cwd = this.cmdAddon?.cwd || ''
       let path = parsed.path

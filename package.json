@@ -83,6 +83,7 @@
     "manate": "2.0.3",
     "morgan": "^1.12.0",
     "multer": "^2.3.0",
+    "prettier": "^3.9.9",
     "pug": "3.0.4",
     "react": "19.2.7",
     "react-diff-viewer-continued": "4.4.0",

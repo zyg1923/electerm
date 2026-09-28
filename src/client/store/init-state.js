@@ -28,7 +28,9 @@ import {
   opsWizardLsKey,
   opsPlaybooksLsKey,
   opsQuickActionsLsKey,
-  opsDiaryLsKey
+  opsQuickRunLogsLsKey,
+  opsDiaryLsKey,
+  opsDiaryEventsLsKey
 } from '../common/constants'
 import * as ls from '../common/safe-local-storage'
 import { exclude } from 'manate'
@@ -237,7 +239,9 @@ export default () => {
     }),
     opsPlaybooks: ls.getItemJSON(opsPlaybooksLsKey, []),
     opsQuickActions: ls.getItemJSON(opsQuickActionsLsKey, []),
+    opsQuickRunLogs: ls.getItemJSON(opsQuickRunLogsLsKey, []),
     opsDiaryEntries: ls.getItemJSON(opsDiaryLsKey, []),
+    opsDiaryEvents: ls.getItemJSON(opsDiaryEventsLsKey, []),
     opsDownloadRenamePolicy: 'hostSuffix',
     archiveDialog: {
       open: false,

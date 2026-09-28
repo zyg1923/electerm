@@ -8,6 +8,10 @@ const from0 = resolve(
   __dirname,
   '../../node_modules/electerm-icons/icons'
 )
+const fromRounded = resolve(
+  __dirname,
+  '../../src/client/entry/rounded-icons'
+)
 const to1 = resolve(
   __dirname,
   '../../work/app/assets/images/'
@@ -15,6 +19,10 @@ const to1 = resolve(
 const to2 = resolve(
   __dirname,
   '../../work/app/assets/icons'
+)
+const to3 = resolve(
+  __dirname,
+  '../../work/app/assets/rounded-icons'
 )
 const arr = [
   {
@@ -24,6 +32,9 @@ const arr = [
   }, {
     from: from0,
     to: to2
+  }, {
+    from: fromRounded,
+    to: to3
   }
 ]
 

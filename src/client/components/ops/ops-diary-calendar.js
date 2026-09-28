@@ -121,6 +121,27 @@ export function getSolarLabel (dateOrKey) {
   return `${toDateKey(d)} 周${week}`
 }
 
+/** 中文星期名，如「星期四」 */
+export function getChineseWeekName (dateOrKey) {
+  const d = dateOrKey instanceof Date ? dateOrKey : parseDateKey(dateOrKey)
+  if (!d || Number.isNaN(d.getTime())) return ''
+  return ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'][d.getDay()]
+}
+
+/** 中文日期完整格式，如「2026年9月24日 星期四」 */
+export function formatChineseDate (dateOrKey) {
+  const d = dateOrKey instanceof Date ? dateOrKey : parseDateKey(dateOrKey)
+  if (!d || Number.isNaN(d.getTime())) return '-'
+  return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 ${getChineseWeekName(d)}`
+}
+
+/** 中文日期（不含星期），如「2026年9月24日」 */
+export function formatChineseDateShort (dateOrKey) {
+  const d = dateOrKey instanceof Date ? dateOrKey : parseDateKey(dateOrKey)
+  if (!d || Number.isNaN(d.getTime())) return '-'
+  return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`
+}
+
 /**
  * @returns {{ isRest: boolean, label: string, kind: 'holiday'|'weekend'|'workday'|'makeup' }}
  */

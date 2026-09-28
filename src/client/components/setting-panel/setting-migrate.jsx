@@ -35,7 +35,7 @@ const migrateLabels = {
   opsApprovalWhitelist: '运维审批白名单',
   opsCommandTemplates: '运维命令模板',
   opsWizardState: '小白向导表单',
-  opsPlaybooks: '编排剧本',
+  opsPlaybooks: '编排脚本',
   opsQuickActions: '运维快捷操作',
   opsDiaryEntries: '运维日志',
   batchInputs: '批量输入历史',

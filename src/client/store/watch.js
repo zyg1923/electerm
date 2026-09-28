@@ -15,7 +15,9 @@ import {
   opsWizardLsKey,
   opsPlaybooksLsKey,
   opsQuickActionsLsKey,
-  opsDiaryLsKey
+  opsQuickRunLogsLsKey,
+  opsDiaryLsKey,
+  opsDiaryEventsLsKey
 } from '../common/constants'
 import * as ls from '../common/safe-local-storage'
 import { debounce, isEmpty } from 'lodash-es'
@@ -151,8 +153,18 @@ export default store => {
   }, func => debounce(func, 300)).start()
 
   autoRun(() => {
+    ls.setItemJSON(opsQuickRunLogsLsKey, store.opsQuickRunLogs || [])
+    return store.opsQuickRunLogs
+  }, func => debounce(func, 300)).start()
+
+  autoRun(() => {
     ls.setItemJSON(opsDiaryLsKey, store.opsDiaryEntries || [])
     return store.opsDiaryEntries
+  }, func => debounce(func, 300)).start()
+
+  autoRun(() => {
+    ls.setItemJSON(opsDiaryEventsLsKey, store.opsDiaryEvents || [])
+    return store.opsDiaryEvents
   }, func => debounce(func, 300)).start()
 
   autoRun(() => {

@@ -285,7 +285,9 @@ export const treeSortLsKey = 'tree-sort'
 export const opsWizardLsKey = 'ops-wizard-state'
 export const opsPlaybooksLsKey = 'ops-playbooks'
 export const opsQuickActionsLsKey = 'ops-quick-actions'
+export const opsQuickRunLogsLsKey = 'ops-quick-run-logs'
 export const opsDiaryLsKey = 'ops-diary-entries'
+export const opsDiaryEventsLsKey = 'ops-diary-events'
 export const sshTunnelHelpLink = 'https://github.com/zyg1923/electerm/wiki/How-to-use-ssh-tunnel'
 export const proxyHelpLink = 'https://github.com/zyg1923/electerm/wiki/proxy-format'
 export const regexHelpLink = 'https://github.com/zyg1923/electerm/wiki/Terminal-keywords-highlight-regular-expression-exmaples'
@@ -396,7 +398,9 @@ export const migrateMemoryKeys = [
   'opsWizardState',
   'opsPlaybooks',
   'opsQuickActions',
+  'opsQuickRunLogs',
   'opsDiaryEntries',
+  'opsDiaryEvents',
   'sftpSortSetting',
   'expandedKeys',
   'checkedKeys',
@@ -414,7 +418,9 @@ export const migrateLocalStorageMap = {
   opsWizardState: opsWizardLsKey,
   opsPlaybooks: opsPlaybooksLsKey,
   opsQuickActions: opsQuickActionsLsKey,
-  opsDiaryEntries: opsDiaryLsKey
+  opsQuickRunLogs: opsQuickRunLogsLsKey,
+  opsDiaryEntries: opsDiaryLsKey,
+  opsDiaryEvents: opsDiaryEventsLsKey
 }
 export const terminalTypes = [
   'xterm-256color',

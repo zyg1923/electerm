@@ -1,16 +1,113 @@
 :root
-  --main #141314
-  --main-dark #000
-  --main-light #2E3338
-  --text #ddd
-  --text-light #fff
-  --text-dark #888
-  --text-disabled #777
-  --primary #08c
-  --info #FFD166
-  --success #06D6A0
-  --error #EF476F
-  --warn #E55934
+  --main #191c22
+  --main-dark #10131a
+  --main-light #242834
+  --text #c6ccd8
+  --text-light #f0f2f7
+  --text-dark #8a93a6
+  --text-disabled #5d6575
+  --primary #7b8cff
+  --info #6cb6ff
+  --success #3ecf8e
+  --error #ff7a9e
+  --warn #ffb86b
   --primary-contrast #fff
-  --main-darker #0e0d0e
-  --main-lighter #5b5a5b
+  --main-darker #0e1116
+  --main-lighter #2b303d
+  --border-radius 16px
+  --radius-sm 8px
+  --radius-md 12px
+  --radius-lg 18px
+  --radius-xl 22px
+  --shadow-sm 0 1px 2px rgba(0, 0, 0, 0.08), 0 2px 6px rgba(0, 0, 0, 0.06)
+  --shadow-md 0 4px 14px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.08)
+  --shadow-lg 0 8px 28px rgba(0, 0, 0, 0.18), 0 3px 10px rgba(0, 0, 0, 0.12)
+  --shadow-glow 0 0 0 3px rgba(123, 140, 255, 0.18)
+  --transition-fast 0.18s ease
+
+// ---- Rounded & softer antd overrides (light & dark safe) ----
+.ant-btn
+  border-radius var(--radius-md)
+  box-shadow var(--shadow-sm)
+  transition all var(--transition-fast)
+  &:hover
+    box-shadow var(--shadow-md)
+    transform translateY(-1px)
+  &:active
+    transform translateY(0)
+    box-shadow var(--shadow-sm)
+
+.ant-input,
+.ant-input-affix-wrapper,
+.ant-input-number,
+.ant-picker,
+.ant-select .ant-select-selector,
+.ant-input-group-addon
+  border-radius var(--radius-md)
+  transition all var(--transition-fast)
+
+.ant-input-affix-wrapper,
+.ant-input-number,
+.ant-picker,
+.ant-select .ant-select-selector
+  &:hover
+    box-shadow var(--shadow-sm)
+
+.ant-input:focus,
+.ant-input-affix-wrapper-focused,
+.ant-select-focused .ant-select-selector,
+.ant-picker-focused
+  box-shadow var(--shadow-glow)
+
+.ant-card
+  border-radius var(--radius-lg)
+  box-shadow var(--shadow-sm)
+  transition all var(--transition-fast)
+  &:hover
+    box-shadow var(--shadow-md)
+
+.ant-modal-content
+  border-radius var(--radius-lg)
+  box-shadow var(--shadow-lg)
+
+.ant-modal-header
+  border-radius var(--radius-lg) var(--radius-lg) 0 0
+
+.ant-dropdown-menu,
+.ant-select-dropdown,
+.ant-picker-dropdown
+  border-radius var(--radius-md)
+  box-shadow var(--shadow-lg)
+  .ant-dropdown-menu-item
+    border-radius var(--radius-sm)
+    transition background var(--transition-fast)
+
+.ant-popover-inner,
+.ant-tooltip-inner
+  border-radius var(--radius-md)
+
+.ant-table
+  border-radius var(--radius-md)
+  .ant-table-container
+    border-radius var(--radius-md)
+  .ant-table-thead > tr > th:first-child
+    border-top-left-radius var(--radius-md)
+  .ant-table-thead > tr > th:last-child
+    border-top-right-radius var(--radius-md)
+
+.ant-tabs-tab
+  border-radius var(--radius-sm)
+  transition all var(--transition-fast)
+  &:hover
+    background rgba(123, 140, 255, 0.08)
+
+.ant-menu-item,
+.ant-menu-submenu-title
+  border-radius var(--radius-sm)
+  transition all var(--transition-fast)
+
+.ant-tag
+  border-radius var(--radius-sm)
+
+.ant-checkbox-inner
+  border-radius 4px

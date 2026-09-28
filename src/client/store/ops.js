@@ -42,6 +42,27 @@ export default Store => {
     return row
   }
 
+  Store.prototype.addQuickRunLog = function (entry) {
+    const { store } = window
+    const row = {
+      id: uid(),
+      at: Date.now(),
+      ...entry
+    }
+    if (!Array.isArray(store.opsQuickRunLogs)) {
+      store.opsQuickRunLogs = []
+    }
+    store.opsQuickRunLogs.unshift(row)
+    if (store.opsQuickRunLogs.length > 500) {
+      store.opsQuickRunLogs.length = 500
+    }
+    return row
+  }
+
+  Store.prototype.clearQuickRunLogs = function () {
+    window.store.opsQuickRunLogs = []
+  }
+
   Store.prototype.createOpsTask = function (task) {
     const { store } = window
     const row = {

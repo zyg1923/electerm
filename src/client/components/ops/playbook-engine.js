@@ -16,7 +16,7 @@ export const STEP_ON_FAIL = [
 export function createEmptyPlaybook () {
   return {
     id: uid(),
-    name: '未命名剧本',
+    name: '未命名脚本',
     description: '',
     steps: [
       createEmptyStep(1)
@@ -34,7 +34,6 @@ export function createEmptyStep (index = 1) {
     code: 'echo "{\\"ok\\": true}"',
     command: '',
     params: {},
-    tabId: '', // empty = use runner's selected tab for this step
     onFail: 'stop',
     retries: 1,
     timeoutMs: 60000
@@ -42,9 +41,7 @@ export function createEmptyStep (index = 1) {
 }
 
 function resolveTabId (step, defaultTabId, tabIds) {
-  if (step.tabId && (window.store?.tabs || []).some(t => t.id === step.tabId)) {
-    return step.tabId
-  }
+  // 统一走「选择终端」勾选的默认机器，忽略历史遗留的 step.tabId
   if (defaultTabId) {
     return defaultTabId
   }
@@ -142,7 +139,8 @@ export async function runPlaybook (playbook, opts = {}) {
           params: step.params || {},
           stepOutput,
           steps: stepResults,
-          timeoutMs: step.timeoutMs || 60000
+          timeoutMs: step.timeoutMs || 60000,
+          execTarget: step.execTarget === 'local' ? 'local' : 'remote'
         })
       }
 

@@ -34,6 +34,12 @@ const extIconPath = isDev
   ? '/node_modules/electerm-icons/icons/'
   : 'icons/'
 
+// built-in rounded icon set (copied from src/client/entry/rounded-icons
+// into work/app/assets/rounded-icons at build time)
+const roundedIconPath = isDev
+  ? '/rounded-icons/'
+  : 'rounded-icons/'
+
 const defaultUserName = require('./default-user-name')
 
 module.exports = {
@@ -46,6 +52,7 @@ module.exports = {
   iconPath,
   trayIconPath,
   extIconPath,
+  roundedIconPath,
   defaultUserName,
   minWindowWidth: 590,
   minWindowHeight: 400,

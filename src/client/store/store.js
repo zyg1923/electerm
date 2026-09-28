@@ -262,7 +262,9 @@ class Store {
     const themeConf = store.getUiThemeConfig()
     return {
       token: {
-        borderRadius: 3,
+        borderRadius: themeConf.borderRadius != null
+          ? themeConf.borderRadius
+          : 8,
         colorPrimary: themeConf.primary,
         colorBgBase: themeConf.main,
         colorError: themeConf.error,

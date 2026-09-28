@@ -16,13 +16,29 @@ export default Store => {
     const { store } = window
     const draft = store.previewThemeDraft
     if (draft && draft.uiThemeConfig) {
-      return copy(draft.uiThemeConfig)
+      return copy({
+        ...draft.uiThemeConfig,
+        borderRadius: draft.borderRadius != null
+          ? draft.borderRadius
+          : 8
+      })
     }
     const themeId = store.previewThemeId || store.config.theme
     const theme = store.getSidebarList(settingMap.terminalThemes)
       .find(d => d.id === themeId)
-    return theme && theme.uiThemeConfig
-      ? copy(theme.uiThemeConfig)
-      : defaultTheme().uiThemeConfig
+    if (theme && theme.uiThemeConfig) {
+      return copy({
+        ...theme.uiThemeConfig,
+        borderRadius: theme.borderRadius != null
+          ? theme.borderRadius
+          : 8
+      })
+    }
+    return copy({
+      ...defaultTheme().uiThemeConfig,
+      borderRadius: defaultTheme().borderRadius != null
+        ? defaultTheme().borderRadius
+        : 8
+    })
   }
 }
