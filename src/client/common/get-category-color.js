@@ -1,19 +1,10 @@
 /**
- * Get default color from current category or random color
+ * Default color for a new bookmark: always a random hex.
+ * (Category color is no longer auto-applied on create.)
  */
 
-import { getRandomDefaultColor } from './rand-hex-color.js'
+import { getRandomHexColor } from './rand-hex-color.js'
 
-export function getColorFromCategory (bookmarkGroups, currentBookmarkGroupId) {
-  if (!currentBookmarkGroupId || !bookmarkGroups) {
-    return getRandomDefaultColor()
-  }
-
-  const currentGroup = bookmarkGroups.find(group => group.id === currentBookmarkGroupId)
-
-  if (currentGroup && currentGroup.color) {
-    return currentGroup.color
-  }
-
-  return getRandomDefaultColor()
+export function getColorFromCategory () {
+  return getRandomHexColor()
 }

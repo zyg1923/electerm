@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { CheckOutlined, CloseOutlined } from '@ant-design/icons'
 import { Space } from 'antd'
 import './input-confirm-common.styl'
@@ -13,13 +13,22 @@ export default function InputConfirmCommon ({
 }) {
   const [localValue, setLocalValue] = useState(value)
   const [isEditing, setIsEditing] = useState(false)
+  const skipBlurRef = useRef(false)
+  // Snapshot when user starts editing — ✕ restores this, not a mid-edit prop
+  const editStartRef = useRef(value)
 
   useEffect(() => {
-    setLocalValue(value)
-  }, [value])
+    if (!isEditing) {
+      setLocalValue(value)
+      editStartRef.current = value
+    }
+  }, [value, isEditing])
 
   function handleChange (e) {
     const newValue = e && e.target ? e.target.value : e
+    if (!isEditing) {
+      editStartRef.current = value
+    }
     setLocalValue(newValue)
     setIsEditing(true)
   }
@@ -30,24 +39,36 @@ export default function InputConfirmCommon ({
   }
 
   function handleCancel () {
-    setLocalValue(value)
+    setLocalValue(editStartRef.current)
     setIsEditing(false)
   }
 
   function handleBlur () {
+    if (skipBlurRef.current) {
+      skipBlurRef.current = false
+      return
+    }
     if (isEditing) {
       handleConfirm()
     }
+  }
+
+  function onIconMouseDown (e) {
+    // Prevent input blur before icon click (blur was confirming, so ✕ did nothing)
+    e.preventDefault()
+    skipBlurRef.current = true
   }
 
   const icons = isEditing
     ? (
       <>
         <CheckOutlined
+          onMouseDown={onIconMouseDown}
           onClick={handleConfirm}
           className='mg1x pointer'
         />
         <CloseOutlined
+          onMouseDown={onIconMouseDown}
           onClick={handleCancel}
           className='pointer'
         />

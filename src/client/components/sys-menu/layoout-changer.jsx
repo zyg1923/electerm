@@ -11,6 +11,7 @@ import {
 import {
   splitMapDesc
 } from '../../common/constants'
+import { refsStatic } from '../common/ref'
 
 const e = window.translate
 
@@ -31,6 +32,7 @@ export default function LayoutChanger (props) {
 
   const handleChangeLayout = ({ key }) => {
     window.store.setLayout(key)
+    refsStatic.get('menu-btn')?.closeMenu?.()
   }
 
   const items = Object.keys(splitMapDesc).map((t) => {

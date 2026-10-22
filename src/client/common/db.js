@@ -71,13 +71,18 @@ export const dbNamesForWatch = [
  */
 export function insert (dbName, inst) {
   let arr = isArray(inst) ? inst : [inst]
-  arr = arr.map(obj => {
-    const { id, _id, ...rest } = obj
-    return {
-      _id: _id || id || generate(),
-      ...rest
-    }
-  })
+  arr = arr
+    .filter(obj => obj && typeof obj === 'object')
+    .map(obj => {
+      const { id, _id, ...rest } = obj
+      return {
+        _id: _id || id || generate(),
+        ...rest
+      }
+    })
+  if (!arr.length) {
+    return Promise.resolve([])
+  }
   return dbAction(dbName, 'insert', safeParse(arr))
 }
 
@@ -144,7 +149,10 @@ export async function findOne (dbName, id) {
  * @param {string} dbName
  */
 export async function find (dbName) {
-  const res = await dbAction(dbName, 'find', {}) || []
+  const res = await dbAction(dbName, 'find', {})
+  if (!Array.isArray(res)) {
+    throw new Error(`db find failed: ${dbName}`)
+  }
   return res.map(r => {
     const { _id, ...rest } = r
     return {

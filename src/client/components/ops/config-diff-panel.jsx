@@ -3,6 +3,7 @@
  */
 
 import { useState } from 'react'
+import { useOpsState } from './ops-form-state'
 import {
   Button,
   Select,
@@ -25,15 +26,15 @@ import isColorDark from '../../common/is-color-dark'
 
 export default function ConfigDiffPanel () {
   const { tabs, selectedTabIds, listProps } = useOpsTabSelect()
-  const [remotePath, setRemotePath] = useState('/etc/nginx/nginx.conf')
+  const [remotePath, setRemotePath] = useOpsState('diff.remotePath', '/etc/nginx/nginx.conf')
   const [result, setResult] = useState(null)
   const [loading, setLoading] = useState(false)
   const [diffPair, setDiffPair] = useState(null)
   const [dirResult, setDirResult] = useState(null)
-  const [leftTab, setLeftTab] = useState('')
-  const [rightTab, setRightTab] = useState('')
-  const [leftPath, setLeftPath] = useState('/etc')
-  const [rightPath, setRightPath] = useState('/etc')
+  const [leftTab, setLeftTab] = useOpsState('diff.leftTab', '')
+  const [rightTab, setRightTab] = useOpsState('diff.rightTab', '')
+  const [leftPath, setLeftPath] = useOpsState('diff.leftPath', '/etc')
+  const [rightPath, setRightPath] = useOpsState('diff.rightPath', '/etc')
 
   async function handleFetch () {
     if (!selectedTabIds.length) return message.warning(ot('tabsRequired'))

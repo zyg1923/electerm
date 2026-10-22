@@ -3,6 +3,7 @@
  */
 
 import { useState } from 'react'
+import { useOpsState } from './ops-form-state'
 import {
   Button,
   Input,
@@ -34,8 +35,8 @@ function q (p) {
 }
 
 function LogTool ({ tabId }) {
-  const [path, setPath] = useState('/var/log/syslog')
-  const [kw, setKw] = useState('')
+  const [path, setPath] = useOpsState('tools.log.path', '/var/log/syslog')
+  const [kw, setKw] = useOpsState('tools.log.kw', '')
   const [text, setText] = useState('')
   const [follow, setFollow] = useState(false)
 
@@ -70,7 +71,7 @@ function LogTool ({ tabId }) {
 
 function FirewallTool ({ tabId }) {
   const [text, setText] = useState('')
-  const [port, setPort] = useState('80')
+  const [port, setPort] = useOpsState('tools.fw.port', '80')
   async function list () {
     const r = await run(tabId, 'ufw status numbered 2>/dev/null || iptables -L -n 2>/dev/null | head -80')
     setText(r.out || r.err)
@@ -101,7 +102,7 @@ function FirewallTool ({ tabId }) {
 }
 
 function PackageTool ({ tabId }) {
-  const [qstr, setQ] = useState('')
+  const [qstr, setQ] = useOpsState('tools.pkg.q', '')
   const [text, setText] = useState('')
   async function search () {
     const r = await run(tabId, `(apt-cache search ${q(qstr)} 2>/dev/null || yum search ${q(qstr)} 2>/dev/null) | head -40`)
@@ -198,8 +199,8 @@ function DiagnoseTool ({ tabId }) {
 }
 
 function BackupTool ({ tabId }) {
-  const [src, setSrc] = useState('/etc')
-  const [dst, setDst] = useState('/tmp/backup')
+  const [src, setSrc] = useOpsState('tools.bak.src', '/etc')
+  const [dst, setDst] = useOpsState('tools.bak.dst', '/tmp/backup')
   const [hist, setHist] = useState([])
   async function backup () {
     const stamp = Date.now()
@@ -240,7 +241,7 @@ function BackupTool ({ tabId }) {
 }
 
 function ConfigRollbackTool ({ tabId }) {
-  const [path, setPath] = useState('/etc/nginx/nginx.conf')
+  const [path, setPath] = useOpsState('tools.cfg.path', '/etc/nginx/nginx.conf')
   const [baks, setBaks] = useState([])
   const [diff, setDiff] = useState('')
   async function listBak () {
@@ -300,11 +301,14 @@ function ConfigRollbackTool ({ tabId }) {
 export default function ToolsPanel () {
   const { selectedTabIds, listProps } = useOpsTabSelect()
   const tabId = selectedTabIds[0]
+  const [tool, setTool] = useOpsState('tools.tab', 'log')
   return (
     <div className='ops-panel'>
       <OpsTabSelect listProps={listProps} />
       <p className='font12'>工具默认作用于第一台选中机器</p>
       <Tabs
+        activeKey={tool}
+        onChange={setTool}
         items={[
           { key: 'log', label: '日志分析', children: <LogTool tabId={tabId} /> },
           { key: 'fw', label: '防火墙', children: <FirewallTool tabId={tabId} /> },

@@ -1,17 +1,11 @@
 /**
- * data import/export
+ * Cloud sync options (local JSON import/export removed — use DB paths instead).
  */
 
 import {
-  Button,
   Select,
   Space
 } from 'antd'
-import {
-  ImportOutlined,
-  ExportOutlined
-} from '@ant-design/icons'
-import Upload from '../common/upload'
 import SwitchLabel from '../common/switch'
 import HelpIcon from '../common/help-icon'
 
@@ -66,25 +60,8 @@ export default function DataTransport (props) {
 
   return (
     <div className='pd2 fix sync-data-transport'>
-      <div className='fleft'>
-        <Button
-          icon={<ExportOutlined />}
-          className='mg1r'
-          onClick={store.handleExportAllData}
-        >
-          {e('export')}
-        </Button>
-        <Upload
-          beforeUpload={store.importAll}
-          fileList={[]}
-          className='inline'
-        >
-          <Button
-            icon={<ImportOutlined />}
-          >
-            {e('importFromFile')}
-          </Button>
-        </Upload>
+      <div className='fleft font12'>
+        本地数据请到「设置 → 数据库路径」指定两个 .db 文件；改路径后重启即加载。
       </div>
       <div className='fright'>
         <SwitchLabel
@@ -99,21 +76,17 @@ export default function DataTransport (props) {
               value={autoSyncInterval}
               onChange={handleIntervalChange}
               options={intervalOptions}
-              style={{ width: 120 }}
-              popupMatchSelectWidth={false}
+              style={{ width: 160 }}
             />
             <Select
               value={autoSyncDirection}
               onChange={handleDirectionChange}
               options={directionOptions}
-              style={{ width: 100 }}
-              popupMatchSelectWidth={false}
+              style={{ width: 140 }}
             />
+            <HelpIcon title={e('autoSyncTip') || '云同步间隔与方向'} />
           </Space>
         )}
-        <HelpIcon
-          link='https://github.com/zyg1923/electerm/wiki/Auto-data-Sync'
-        />
       </div>
     </div>
   )

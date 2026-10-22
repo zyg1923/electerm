@@ -64,6 +64,17 @@ exports.createWindow = async function (userConfig) {
   webviewHandler.init(win)
 
   globalState.set('win', win)
+  if (process.platform === 'win32') {
+    try {
+      win.setAppDetails({
+        appId: 'org.electerm.electerm',
+        // Windows 要求 .exe/.ico；png 会导致 AppId 设置失败
+        appIconPath: process.execPath,
+        appIconIndex: 0,
+        relaunchDisplayName: packInfo.name
+      })
+    } catch (e) {}
+  }
   initTray()
 
   await initAppServer()
@@ -72,16 +83,41 @@ exports.createWindow = async function (userConfig) {
     ? process.env.devPort || 5570
     : await getPort()
   const opts = `http://127.0.0.1:${port}/index.html?v=${packInfo.version}`
-  // If loading the URL fails (e.g. proxy/firewall interference), show error page
-  win.webContents.once('did-fail-load', (event, errorCode, errorDescription) => {
-    console.error('Failed to load app URL:', errorCode, errorDescription)
-    const htmlContent = require('./error-page')(port)
+  globalState.set('appUrl', opts)
+  globalState.set('serverPort', port)
+  // If loading the URL fails (e.g. Vite died in dev), try revive once, then wait page
+  let viteRescueTried = false
+  win.webContents.on('did-fail-load', async (event, errorCode, errorDescription, validatedURL) => {
+    // Ignore failures from the error page itself (data: URL) or aborted loads
+    if (validatedURL && String(validatedURL).startsWith('data:')) return
+    if (errorCode === -3) return // ERR_ABORTED
+    console.error('Failed to load app URL:', errorCode, errorDescription, validatedURL)
+    if (isDev && !viteRescueTried) {
+      viteRescueTried = true
+      try {
+        const { ensureDevFrontend } = require('./restart-service')
+        await ensureDevFrontend()
+        await win.loadURL(opts)
+        return
+      } catch (e) {
+        console.error('[restart] vite rescue on did-fail-load failed', e)
+      }
+    }
+    const htmlContent = require('./error-page')(port, opts)
     const dataUrl = `data:text/html;charset=utf-8,${encodeURIComponent(htmlContent)}`
     win.loadURL(dataUrl)
   })
   win.loadURL(opts)
   win.webContents.once('dom-ready', () => {
+    win.on('maximize', () => {
+      if (!win.isDestroyed()) {
+        win.webContents.send('maximize', null)
+      }
+    })
     win.on('unmaximize', () => {
+      if (!win.isDestroyed()) {
+        win.webContents.send('unmaximize', null)
+      }
       const { width, height } = win.getBounds()
       if (width < minWindowWidth || height < minWindowHeight) {
         win.setBounds({

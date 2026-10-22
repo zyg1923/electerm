@@ -1,74 +1,56 @@
-import React, { useState } from 'react'
-import { Popover, ColorPicker as AntColorPicker } from 'antd'
+import React from 'react'
+import { ColorPicker as AntColorPicker, Button } from 'antd'
 import { defaultColors, getRandomHexColor } from '../../../common/rand-hex-color.js'
-import { HexInput } from './hex-input.jsx'
 import './color-picker.styl'
 
 export function ColorPicker ({ value, onChange, ref, disabled, isRgba }) {
-  const [visible, setVisible] = useState(false)
-
-  const handleChange = (color) => {
-    onChange(color)
-    setVisible(false)
-  }
-
-  const handleVisibleChange = (vis) => {
-    setVisible(vis)
-  }
-
-  function onColorChange (color) {
-    handleChange(isRgba ? color.toRgbString() : color.toHexString())
-  }
-
-  function renderContent () {
-    return (
-      <div className='color-picker-box'>
-        <div className='fix'>
-          <div className='fleft color-picker-defaults'>
-            {
-              [...defaultColors, 'random'].map((color) => {
-                const style = color === 'random' ? { color: '#000' } : { color }
-                const p = {
-                  className: 'color-picker-unit',
-                  style,
-                  onClick: () => {
-                    if (color === 'random') return handleChange(getRandomHexColor())
-                    handleChange(color)
-                  }
-                }
-                return <div {...p} key={color}>● {color}</div>
-              })
-            }
-          </div>
-          <div className='fright'>
-            <AntColorPicker
-              value={value}
-              onChange={onColorChange}
-            />
-          </div>
-        </div>
-        <div className='pd1y'>
-          <HexInput value={value} onChange={handleChange} />
-        </div>
-      </div>
-    )
-  }
-
-  const inner = (
-    <div ref={ref} className='color-picker-choose' style={{ backgroundColor: value }} />
+  const toStr = (color) => (
+    isRgba ? color.toRgbString() : color.toHexString()
   )
 
-  if (disabled) return inner
+  const trigger = (
+    <div
+      ref={ref}
+      className='color-picker-choose'
+      style={{ backgroundColor: value }}
+    />
+  )
+
+  if (disabled) return trigger
 
   return (
-    <Popover
-      content={renderContent()}
-      trigger='click'
-      open={visible}
+    <AntColorPicker
+      value={value || undefined}
+      disabledAlpha={!isRgba}
       placement='bottomLeft'
-      onOpenChange={handleVisibleChange}
+      autoAdjustOverflow={false}
+      onChange={color => onChange?.(toStr(color))}
+      presets={[
+        {
+          label: '推荐色',
+          colors: defaultColors
+        }
+      ]}
+      panelRender={(panel) => (
+        <div className='color-picker-panel'>
+          {panel}
+          <div className='color-picker-random'>
+            <Button
+              size='small'
+              block
+              onClick={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+                onChange?.(getRandomHexColor())
+              }}
+            >
+              随机颜色
+            </Button>
+          </div>
+        </div>
+      )}
     >
-      {inner}
-    </Popover>
+      {trigger}
+    </AntColorPicker>
   )
 }

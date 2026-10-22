@@ -6,6 +6,7 @@ const typeLabels = {
   H: '历史',
   C: '命令',
   Q: '快捷',
+  S: '/',
   B: '批量',
   AI: 'AI',
   PW: '密码'

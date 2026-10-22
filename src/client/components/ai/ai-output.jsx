@@ -114,7 +114,7 @@ export default function AIOutput ({ item }) {
         <Popconfirm
           title={item.flagged ? 'Remove the harmful-info flag?' : 'Flag this as harmful info?'}
           okText='Confirm'
-          cancelText='Cancel'
+          cancelText='取消'
           onConfirm={handleToggleFlag}
         >
           <Button

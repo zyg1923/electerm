@@ -5,7 +5,8 @@
 
 import { Component } from 'react'
 import Transports from './transports-ui-store'
-import { maxTransport, statusMap } from '../../common/constants'
+import { statusMap } from '../../common/constants'
+import { planFileTransfer } from '../../common/transfer-chunk'
 import { refs, refsStatic, refsTransfers } from '../common/ref'
 
 export default class TransportsActionStore extends Component {
@@ -99,26 +100,22 @@ export default class TransportsActionStore extends Component {
       }
     }
 
-    // Count active transfers
-    let count = fileTransfers.filter(t => {
-      const {
-        typeTo,
-        typeFrom,
-        inited,
-        pausing,
-        error
-      } = t
-      return typeTo !== typeFrom &&
-        !error &&
-        (inited || this.pendingInitIds.has(t.id)) &&
-        pausing !== true
-    }).length
+    // Global thread pool: one file that takes all slots blocks the next files
+    const threadBudget = Math.max(1, Math.min(256, Number(store.config?.transferConcurrency) || 8))
+    let usedThreads = 0
+    for (const t of fileTransfers) {
+      const running = t.typeTo !== t.typeFrom &&
+        !t.error &&
+        (t.inited || this.pendingInitIds.has(t.id)) &&
+        t.pausing !== true
+      if (!running) continue
+      usedThreads += Math.max(1, Number(t.assignedConcurrency) || Number(t.concurrency) || 1)
+    }
 
-    if (count >= maxTransport) {
+    if (usedThreads >= threadBudget) {
       return
     }
 
-    // Second loop: Process pending transfers
     const len = fileTransfers.length
 
     for (let i = 0; i < len; i++) {
@@ -142,21 +139,36 @@ export default class TransportsActionStore extends Component {
         continue
       }
 
-      if (count < maxTransport) {
-        count++
-        this.pendingInitIds.add(id)
-        refsStatic.get('transfer-queue')?.addToQueue(
-          'update',
-          id,
-          {
-            inited: true
-          }
-        )
-      }
-
-      if (count >= maxTransport) {
+      if (usedThreads >= threadBudget) {
         break
       }
+
+      const fileSize = Number(tr.size) || Number(tr.fromFile?.size) || 0
+      const plan = planFileTransfer(store.config || {}, fileSize)
+      const free = threadBudget - usedThreads
+      const grant = Math.max(1, Math.min(plan.threads, free))
+      if (grant <= 0 || free <= 0) {
+        break
+      }
+      usedThreads += grant
+      this.pendingInitIds.add(id)
+      const label = plan.chunked
+        ? `${plan.chunkSizeValue}${plan.chunkSizeUnit} × ${grant}`
+        : '不分片'
+      refsStatic.get('transfer-queue')?.addToQueue(
+        'update',
+        id,
+        {
+          inited: true,
+          assignedConcurrency: grant,
+          concurrency: grant,
+          chunkSize: plan.chunkSize,
+          chunked: plan.chunked,
+          chunkSizeValue: plan.chunkSizeValue,
+          chunkSizeUnit: plan.chunkSizeUnit,
+          transferSliceLabel: label
+        }
+      )
     }
   }
 

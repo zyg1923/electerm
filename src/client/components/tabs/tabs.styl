@@ -184,22 +184,29 @@
       border-color var(--primary)
 .icon-maximize
   width 10px
-  height 7px
+  height 8px
   border 1px solid var(--text)
   cursor pointer
+  box-sizing border-box
+  display inline-block
+  vertical-align middle
   &.is-max
+    width 8px
     height 6px
     position relative
+    border-color var(--text)
     &:before
       position absolute
       content ''
       left -3px
-      top 3px
+      top -3px
       width 8px
-      height 4px
-      border 1px solid text
-      border-top none
+      height 6px
+      box-sizing border-box
+      border 1px solid var(--text)
+      border-bottom none
       border-right none
+      background var(--main)
 
 .control-icon:hover
   color var(--text-light)

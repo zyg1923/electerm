@@ -3,6 +3,7 @@
  */
 
 import uid from '../common/uid'
+import { getRandomHexColor } from '../common/rand-hex-color.js'
 
 export default Store => {
   Store.prototype.handleGetSerials = async function () {
@@ -34,7 +35,7 @@ export default Store => {
         term: 'xterm-256color',
         id: uid(),
         type: 'ssh',
-        color: '#0088cc',
+        color: getRandomHexColor(),
         ...t
       }
     })

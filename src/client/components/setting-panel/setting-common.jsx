@@ -26,6 +26,9 @@ import {
 } from '../../common/constants'
 import defaultSettings from '../../common/default-setting'
 import Link from '../common/external-link'
+import { chooseSaveDirectory } from '../../common/choose-save-folder'
+import { getDefaultDownloadDir } from '../../common/transfer-chunk'
+import ShowItem from '../common/show-item'
 import { isNumber, isNaN } from 'lodash-es'
 import createEditLangLink from '../../common/create-lang-edit-link'
 import StartSession from './start-session-select'
@@ -229,6 +232,73 @@ export default class SettingCommon extends Component {
     )
   }
 
+  /** Reject empty/null/negative from InputNumber — fall back to default or min. */
+  clampNumberSetting = (v, { min, max, fallback }) => {
+    if (v === null || v === undefined || v === '') {
+      return fallback
+    }
+    let n = Number(v)
+    if (!Number.isFinite(n)) {
+      return fallback
+    }
+    // Never allow negatives for these settings
+    const floor = isNumber(min) ? Math.max(0, min) : 0
+    if (n < floor) n = floor
+    if (isNumber(max) && n > max) n = max
+    return n
+  }
+
+  renderTransferChunkSize = () => {
+    const { config } = this.props
+    const unit = String(config.transferChunkSizeUnit || 'KB').toUpperCase()
+    const unitSafe = ['KB', 'MB', 'GB'].includes(unit) ? unit : 'KB'
+    let value = Number(config.transferChunkSize)
+    if (!Number.isFinite(value) || value <= 0) {
+      value = Number(config.transferChunkSizeKb) || 32
+    }
+    const limits = {
+      KB: { min: 4, max: 8192, step: 8 },
+      MB: { min: 1, max: 1024, step: 1 },
+      GB: { min: 1, max: 8, step: 1 }
+    }
+    const lim = limits[unitSafe]
+    const fallback = defaultSettings.transferChunkSize || 32
+    return (
+      <div className='pd2b transfer-chunk-size'>
+        <div className='pd1b'>分片大小</div>
+        <Space.Compact>
+          <InputNumberConfirm
+            value={value}
+            min={lim.min}
+            max={lim.max}
+            step={lim.step}
+            style={{ width: 160 }}
+            onChange={v => {
+              this.onChangeValue(
+                this.clampNumberSetting(v, {
+                  min: lim.min,
+                  max: lim.max,
+                  fallback
+                }),
+                'transferChunkSize'
+              )
+            }}
+          />
+          <Select
+            value={unitSafe}
+            style={{ width: 90 }}
+            onChange={v => this.onChangeValue(v, 'transferChunkSizeUnit')}
+            options={[
+              { value: 'KB', label: 'KB' },
+              { value: 'MB', label: 'MB' },
+              { value: 'GB', label: 'GB' }
+            ]}
+          />
+        </Space.Compact>
+      </div>
+    )
+  }
+
   renderNumber = (name, options, title = '') => {
     let value = this.props.config[name]
     if (options.valueParser) {
@@ -240,34 +310,43 @@ export default class SettingCommon extends Component {
       min,
       max,
       cls,
-      onChange = (v) => {
-        this.onChangeValue(v, name)
-      }
+      onChange
     } = options
-    const opts = {
-      step,
-      value,
-      min,
-      max,
-      onChange,
-      placeholder: defaultValue
-    }
-    if (title) {
-      opts.formatter = v => `${title}${options.extraDesc || ''}: ${v}`
-      opts.parser = (v) => {
-        let vv = isNumber(v)
-          ? v
-          : Number(v.split(': ')[1], 10)
-        if (isNaN(vv)) {
-          vv = defaultValue
-        }
-        return vv
+    // Label stays outside the input — never put title into formatter (editable bug)
+    const effectiveMin = isNumber(min) ? Math.max(0, min) : 0
+    const fallback = Number.isFinite(Number(defaultValue))
+      ? Number(defaultValue)
+      : effectiveMin
+    const safeChange = (v) => {
+      const next = this.clampNumberSetting(v, {
+        min: effectiveMin,
+        max,
+        fallback
+      })
+      if (onChange) {
+        onChange(next)
+      } else {
+        this.onChangeValue(next, name)
       }
     }
+    if (value === null || value === undefined || value === '' || !Number.isFinite(Number(value))) {
+      value = fallback
+    } else if (Number(value) < effectiveMin) {
+      value = effectiveMin
+    }
+    const label = title
+      ? `${title}${options.extraDesc || ''}`
+      : ''
     return (
       <div className={`pd2b ${cls || ''}`}>
+        {label ? <div className='pd1b'>{label}</div> : null}
         <InputNumberConfirm
-          {...opts}
+          step={step}
+          value={value}
+          min={effectiveMin}
+          max={max}
+          onChange={safeChange}
+          placeholder={defaultValue}
         />
       </div>
     )
@@ -504,15 +583,80 @@ export default class SettingCommon extends Component {
             extraDesc: '(ms)'
           }, e('keepaliveIntervalDesc'))
         }
+        <div className='pd1b bold'>大文件切片传输</div>
+        <div className='pd2b'>
+          <SwitchLabel
+            checked={props.config.transferChunkEnabled !== false}
+            label='启用分片'
+            onChange={v => this.onChangeValue(!!v, 'transferChunkEnabled')}
+          />
+        </div>
+        <div className='pd1b font12' style={{ opacity: 0.75 }}>
+          开启后按分片大小切块，一个线程干完一块再接下一块。关闭或文件小于一块时不分片（单线程整文件）。分段并发数是全局线程池：一个文件占满后，其它文件排队，不再同时开传。
+        </div>
+        {this.renderTransferChunkSize()}
+        {
+          this.renderNumber('transferConcurrency', {
+            step: 1,
+            min: 1,
+            max: 256,
+            cls: 'transfer-concurrency'
+          }, '分段并发数')
+        }
+        <div className='pd2b default-download-path-setting'>
+          <div className='pd1b'>默认下载目录</div>
+          <div className='pd1b font12' style={{ opacity: 0.75 }}>
+            SSH 下载到本机时，若当前没有打开本地文件面板路径，则用此目录（空则用「终端设置 → 本地起始目录」，再否则用户主目录）。目录被删或不可用时会提示并可点链接回到此处修改。
+          </div>
+          <InputConfirm
+            value={props.config.defaultDownloadPath || ''}
+            onChange={v => this.onChangeValue(v || '', 'defaultDownloadPath')}
+            placeholder={getDefaultDownloadDir() || '例如 D:\\Downloads'}
+            addonAfter={
+              <Button
+                type='text'
+                size='small'
+                onClick={async () => {
+                  const path = await chooseSaveDirectory({
+                    title: '选择默认下载目录',
+                    message: '选择默认下载目录',
+                    defaultPath: props.config.defaultDownloadPath || getDefaultDownloadDir() || undefined
+                  })
+                  if (path) {
+                    this.onChangeValue(path, 'defaultDownloadPath')
+                  }
+                }}
+              >
+                {e('chooseFolder')}
+              </Button>
+            }
+          />
+          {
+            (props.config.defaultDownloadPath || getDefaultDownloadDir())
+              ? (
+                <div className='pd1t'>
+                  <ShowItem to={props.config.defaultDownloadPath || getDefaultDownloadDir()} />
+                </div>
+                )
+              : null
+          }
+        </div>
         {
           isWebApp
             ? null
-            : this.renderNumber('opacity', {
-              step: 0.05,
-              min: 0,
-              max: 1,
-              cls: 'opacity'
-            }, e('opacity'))
+            : (
+              <>
+                {this.renderNumber('opacity', {
+                  step: 0.05,
+                  min: 0.1,
+                  max: 1,
+                  cls: 'opacity'
+                }, e('opacity'))}
+                <div className='pd1b font12' style={{ opacity: 0.75, marginTop: -8 }}>
+                  窗口整体透明度（1=不透明，越小越透，可看到后面的桌面/窗口；与文件分片无关）
+                </div>
+              </>
+              )
         }
 
         <div className='pd2b'>

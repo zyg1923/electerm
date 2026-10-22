@@ -9,6 +9,31 @@ import { pick } from 'lodash-es'
 const onces = {}
 const wss = {}
 const persists = {}
+const deadSessionPorts = new Map()
+const DEAD_PORT_TTL_MS = 20000
+
+function sessionPortKey (host, port) {
+  return `${host || ''}:${port}`
+}
+
+function isDeadSessionPort (host, port) {
+  const until = deadSessionPorts.get(sessionPortKey(host, port))
+  if (!until) {
+    return false
+  }
+  if (Date.now() > until) {
+    deadSessionPorts.delete(sessionPortKey(host, port))
+    return false
+  }
+  return true
+}
+
+function markDeadSessionPort (host, port) {
+  if (port == null || port === '') {
+    return
+  }
+  deadSessionPorts.set(sessionPortKey(host, port), Date.now() + DEAD_PORT_TTL_MS)
+}
 
 function send (data) {
   window.worker.postMessage(data)
@@ -36,6 +61,11 @@ class Ws {
     while (this.closed) {
       if (++waited >= maxWait) {
         console.warn('ws once timeout waiting for reconnection', id)
+        func({
+          error: {
+            message: 'sftp connection closed'
+          }
+        })
         return
       }
       await wait(100)
@@ -161,6 +191,21 @@ function onEvent (e) {
         wss[id].closed = false
       }
       onces[id].resolve(wss[id])
+    } else if (action === 'create-failed') {
+      const message = e.data?.error?.message || 'websocket connect failed'
+      const pending = onces[id]
+      delete onces[id]
+      const portMatch = /:(\d+)/.exec(message)
+      if (portMatch) {
+        const hostMatch = /(\d+\.\d+\.\d+\.\d+)/.exec(message)
+        markDeadSessionPort(hostMatch ? hostMatch[1] : '127.0.0.1', portMatch[1])
+      }
+      if (pending.reject) {
+        pending.reject(new Error(message))
+      } else {
+        pending.resolve(null)
+      }
+      return
     } else {
       onces[id].resolve(data)
     }
@@ -181,7 +226,12 @@ export default (type, id, sftpId = '', persist, port) => {
   if (port) {
     opts.port = port
   }
-  return new Promise((resolve) => {
+  if (type === 'sftp' && isDeadSessionPort(opts.host, opts.port)) {
+    return Promise.reject(new Error(
+      `websocket connect failed (${type}) ${opts.host}:${opts.port} — session port dead or token mismatch; reconnect SSH tab`
+    ))
+  }
+  return new Promise((resolve, reject) => {
     send({
       id,
       action: 'create',
@@ -195,7 +245,8 @@ export default (type, id, sftpId = '', persist, port) => {
       ]
     })
     onces[id] = {
-      resolve
+      resolve,
+      reject
     }
   })
 }

@@ -4,6 +4,7 @@
 
 
 import { useRef, useState } from 'react'
+import { useOpsState } from './ops-form-state'
 import {
   Button,
   Input,
@@ -28,17 +29,17 @@ const { TextArea } = Input
 
 export default function DistributePanel () {
   const { tabs, selectedTabIds, listProps } = useOpsTabSelect()
-  const [sourceType, setSourceType] = useState('local')
-  const [sourceTabId, setSourceTabId] = useState('')
-  const [filesText, setFilesText] = useState('')
-  const [targetPath, setTargetPath] = useState('/tmp')
-  const [perHostPath, setPerHostPath] = useState(false)
-  const [hostPaths, setHostPaths] = useState({})
-  const [strategy, setStrategy] = useState(opsStrategy.parallel)
-  const [maxConcurrency, setMaxConcurrency] = useState(4)
-  const [checksum, setChecksum] = useState(opsChecksum.none)
-  const [hostBandwidth, setHostBandwidth] = useState(0)
-  const [totalBandwidth, setTotalBandwidth] = useState(0)
+  const [sourceType, setSourceType] = useOpsState('distribute.sourceType', 'local')
+  const [sourceTabId, setSourceTabId] = useOpsState('distribute.sourceTabId', '')
+  const [filesText, setFilesText] = useOpsState('distribute.filesText', '')
+  const [targetPath, setTargetPath] = useOpsState('distribute.targetPath', '/tmp')
+  const [perHostPath, setPerHostPath] = useOpsState('distribute.perHostPath', false)
+  const [hostPaths, setHostPaths] = useOpsState('distribute.hostPaths', {})
+  const [strategy, setStrategy] = useOpsState('distribute.strategy', opsStrategy.parallel)
+  const [maxConcurrency, setMaxConcurrency] = useOpsState('distribute.maxConcurrency', 4)
+  const [checksum, setChecksum] = useOpsState('distribute.checksum', opsChecksum.none)
+  const [hostBandwidth, setHostBandwidth] = useOpsState('distribute.hostBandwidth', 0)
+  const [totalBandwidth, setTotalBandwidth] = useOpsState('distribute.totalBandwidth', 0)
   const [snapshot, setSnapshot] = useState(null)
   const engineRef = useRef(null)
 

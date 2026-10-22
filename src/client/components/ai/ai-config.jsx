@@ -19,6 +19,7 @@ import AiHistory, { addHistoryItem } from './ai-history'
 import message from '../common/message'
 import { getAIPresets } from './ai-presets'
 import { appendMandatoryGuardrails } from './ai-guardrails'
+import { getItem, setItem } from '../../common/safe-local-storage'
 
 const STORAGE_KEY_CONFIG = 'ai_config_history'
 const EVENT_NAME_CONFIG = 'ai-config-history-update'
@@ -31,7 +32,7 @@ function normalizeBaseURL (url) {
 
 function readModelsCache () {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY_MODELS)
+    const raw = getItem(STORAGE_KEY_MODELS)
     const parsed = raw ? JSON.parse(raw) : null
     return parsed && typeof parsed === 'object' ? parsed : {}
   } catch (e) {
@@ -56,7 +57,7 @@ function saveModelsToCache (baseURL, models) {
   try {
     const cache = readModelsCache()
     cache[key] = models
-    window.localStorage.setItem(STORAGE_KEY_MODELS, JSON.stringify(cache))
+    setItem(STORAGE_KEY_MODELS, JSON.stringify(cache))
   } catch (e) {
     // storage full or disabled, keep it in memory only
   }

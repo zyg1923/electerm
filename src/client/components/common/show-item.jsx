@@ -10,7 +10,10 @@ import { FolderOpenOutlined } from '@ant-design/icons'
 
 function onClick (e, href) {
   e.preventDefault()
-  window.pre.showItemInFolder(href)
+  const ok = window.pre.showItemInFolder(href)
+  if (!ok && window.store?.onError) {
+    // silent if path missing — callers may also toast
+  }
 }
 
 export default memo(props => {

@@ -48,6 +48,9 @@ import { openTextEditor } from '../text-editor/open-text-editor'
 import { refsStatic, refs, filesRef } from '../common/ref'
 import iconsMap from '../sys-menu/icons-map'
 import message from '../common/message'
+import { chooseSaveDirectory } from '../../common/choose-save-folder'
+import { getDefaultDownloadDir } from '../../common/transfer-chunk'
+import { warnIfDownloadPathBad } from '../../common/transfer-dest-guard'
 
 const e = window.translate
 
@@ -62,11 +65,13 @@ export default class FileSection extends React.Component {
     this.state = {
       file: props.file,
       overwriteStrategy: '',
-      dropdownOpen: false
+      dropdownOpen: false,
+      hierarchyCache: {}
     }
     // Create ref
     this.domRef = React.createRef()
     this.id = 'file-' + this.props.file.id
+    this._hierarchyLoading = {}
   }
 
   componentDidMount () {
@@ -305,6 +310,25 @@ export default class FileSection extends React.Component {
     })
     e.dataTransfer.effectAllowed = 'copyMove'
     e.dataTransfer.setData('fromFile', JSON.stringify(filesWithMeta))
+    this._dragFilesMeta = filesWithMeta
+    this._dragStartAt = { x: e.clientX, y: e.clientY }
+    // Local files: also enable native drag-out to Explorer / desktop
+    const localPaths = filesWithMeta
+      .filter(f => f && f.type === typeMap.local)
+      .map(f => {
+        if (f.fullPath) {
+          return f.fullPath
+        }
+        try {
+          return osResolve(normalizeWinLocalPath(f.path) || f.path, f.name)
+        } catch (err) {
+          return null
+        }
+      })
+      .filter(Boolean)
+    if (localPaths.length) {
+      window.pre.startFileDrag?.(localPaths)
+    }
   }
 
   getDropFileList = data => {
@@ -319,6 +343,8 @@ export default class FileSection extends React.Component {
     document.querySelectorAll('.' + onDragOverCls).forEach((d) => {
       removeClass(d, onDragOverCls)
     })
+    this._dragFilesMeta = null
+    this._dragStartAt = null
   }
 
   onDrop = async (e, opts) => {
@@ -978,7 +1004,10 @@ export default class FileSection extends React.Component {
     if (!toPath) {
       toPath = isLocal
         ? (this.props.remotePath || '/')
-        : (window.pre?.homeOrTmp || '')
+        : (getDefaultDownloadDir() || window.pre?.homeOrTmp || '')
+      if (!isLocal) {
+        warnIfDownloadPathBad()
+      }
     }
     if (toPathBase) {
       toPath = toPathBase
@@ -1043,6 +1072,191 @@ export default class FileSection extends React.Component {
     this.props.onGoto(file.type)
   }
 
+  getHierarchyRootPath = () => {
+    const { file } = this.state
+    if (!file) {
+      return ''
+    }
+    if (file.fullPath) {
+      return file.fullPath
+    }
+    const parent = file.path || this.props[`${file.type}Path`]
+    if (file.type === typeMap.local) {
+      return osResolve(normalizeWinLocalPath(parent) || parent, file.name)
+    }
+    return normalizeRemotePath(resolve(parent, file.name))
+  }
+
+  joinHierarchyPath = (parent, name) => {
+    const { type } = this.state.file
+    if (type === typeMap.local) {
+      return osResolve(normalizeWinLocalPath(parent) || parent, name)
+    }
+    return normalizeRemotePath(resolve(parent, name))
+  }
+
+  ensureHierarchyLoaded = async (dirPath) => {
+    if (!dirPath || !this.props.listDirFiles) {
+      return
+    }
+    if (this.state.hierarchyCache[dirPath] || this._hierarchyLoading[dirPath]) {
+      return
+    }
+    this._hierarchyLoading[dirPath] = true
+    try {
+      const files = await this.props.listDirFiles(this.state.file.type, dirPath)
+      this.setState(prev => ({
+        hierarchyCache: {
+          ...prev.hierarchyCache,
+          [dirPath]: Array.isArray(files) ? files : []
+        }
+      }), () => {
+        this.props.refreshContextMenu?.()
+      })
+    } catch (err) {
+      console.debug(err)
+      this.setState(prev => ({
+        hierarchyCache: {
+          ...prev.hierarchyCache,
+          [dirPath]: []
+        }
+      }), () => {
+        this.props.refreshContextMenu?.()
+      })
+    } finally {
+      this._hierarchyLoading[dirPath] = false
+    }
+  }
+
+  openHierarchyPath = (dirPath) => {
+    if (!dirPath) {
+      return
+    }
+    const { type } = this.state.file
+    const n = `${type}Path`
+    const op = this.props[type + 'Path']
+    const np = type === typeMap.remote
+      ? normalizeRemotePath(dirPath)
+      : dirPath
+    if (this.props.goToPath) {
+      return this.props.goToPath(type, np, op)
+    }
+    this.props.modifier({
+      [n]: np,
+      [n + 'Temp']: np
+    }, () => this.props[`${type}List`](
+      undefined,
+      undefined,
+      op
+    ))
+  }
+
+  openHierarchyFile = (filePath) => {
+    if (!filePath) {
+      return
+    }
+    const { type } = this.state.file
+    const folder = getFolderFromFilePath(filePath, type === typeMap.remote)
+    const parent = folder?.path || filePath
+    this.openHierarchyPath(parent)
+  }
+
+  buildHierarchyMenuChildren = (dirPath, depth = 0) => {
+    if (!dirPath) {
+      return [{
+        func: 'hierarchy-empty',
+        text: '无法打开',
+        disabled: true
+      }]
+    }
+    const encoded = encodeURIComponent(dirPath)
+    const cached = this.state.hierarchyCache[dirPath]
+    if (!cached) {
+      this.ensureHierarchyLoaded(dirPath)
+      return [{
+        func: `hierarchy-loading:${encoded}`,
+        text: '加载中…',
+        disabled: true
+      }]
+    }
+    // 与列表一致：文件夹在前，再文件；图标用 ExtIcon
+    const entries = cached
+      .filter(f => !f.isParent && f.name && f.name !== '.' && f.name !== '..')
+      .slice()
+      .sort((a, b) => {
+        if (!!a.isDirectory !== !!b.isDirectory) {
+          return a.isDirectory ? -1 : 1
+        }
+        return String(a.name).localeCompare(String(b.name))
+      })
+    const items = [{
+      func: `hierarchyOpen:${encoded}`,
+      icon: 'EnterOutlined',
+      text: '打开此目录'
+    }]
+    if (!entries.length) {
+      items.push({
+        func: `hierarchy-empty:${encoded}`,
+        text: '(空)',
+        disabled: true
+      })
+      return items
+    }
+    if (depth >= 8) {
+      items.push({
+        func: `hierarchy-empty:${encoded}`,
+        text: '已达最大层级',
+        disabled: true
+      })
+      return items
+    }
+    const dirs = entries.filter(f => f.isDirectory)
+    const files = entries.filter(f => !f.isDirectory)
+    const maxDirs = 60
+    const maxFiles = 60
+    for (const dir of dirs.slice(0, maxDirs)) {
+      const childPath = this.joinHierarchyPath(dirPath, dir.name)
+      const childEncoded = encodeURIComponent(childPath)
+      const childCached = this.state.hierarchyCache[childPath]
+      items.push({
+        func: `hierarchy-submenu:${childEncoded}`,
+        iconNode: <ExtIcon file={dir} className='sftp-hierarchy-ext-icon' />,
+        text: dir.name,
+        children: childCached
+          ? this.buildHierarchyMenuChildren(childPath, depth + 1)
+          : [{
+              func: `hierarchy-loading:${childEncoded}`,
+              text: '加载中…',
+              disabled: true
+            }]
+      })
+    }
+    if (dirs.length > maxDirs) {
+      items.push({
+        func: `hierarchy-empty:${encoded}:more-dirs`,
+        text: `还有 ${dirs.length - maxDirs} 个文件夹…`,
+        disabled: true
+      })
+    }
+    for (const file of files.slice(0, maxFiles)) {
+      const childPath = this.joinHierarchyPath(dirPath, file.name)
+      const childEncoded = encodeURIComponent(childPath)
+      items.push({
+        func: `hierarchyFile:${childEncoded}`,
+        iconNode: <ExtIcon file={file} className='sftp-hierarchy-ext-icon' />,
+        text: file.name
+      })
+    }
+    if (files.length > maxFiles) {
+      items.push({
+        func: `hierarchy-empty:${encoded}:more-files`,
+        text: `还有 ${files.length - maxFiles} 个文件…`,
+        disabled: true
+      })
+    }
+    return items
+  }
+
   enqueueTransfer = async () => {
     const hold = (item) => {
       item.pausing = true
@@ -1057,12 +1271,35 @@ export default class FileSection extends React.Component {
       }
       if (all.length) {
         this.props.addTransferList(all)
-        message.info('已加入传输队列，需要手动开始')
       }
       return
     }
     await this.transfer(hold)
-    message.info('已加入传输队列，需要手动开始')
+  }
+
+  /** Pick a local folder, then download/copy selected files there. */
+  saveAs = async () => {
+    const dir = await chooseSaveDirectory({
+      title: '另存为…',
+      message: '选择保存位置'
+    })
+    if (!dir) {
+      return
+    }
+    const files = this.shouldShowSelectedMenu()
+      ? this.props.getSelectedFiles()
+      : [this.props.file]
+    const real = (files || []).filter(f => f && !f.isParent && !f.isEmpty)
+    if (!real.length) {
+      return
+    }
+    await this.doTransferSelected(
+      null,
+      real,
+      dir,
+      typeMap.local,
+      fileOperationsMap.cp
+    )
   }
 
   openWithDefaultApp = async () => {
@@ -1268,7 +1505,12 @@ export default class FileSection extends React.Component {
   showInDefaultFileManager = () => {
     const { path, name } = this.state.file
     const p = resolve(path, name)
-    window.pre.showItemInFolder(p)
+    const ok = window.pre.showItemInFolder(p)
+    if (ok) {
+      message.info('已在资源管理器中打开')
+    } else {
+      message.error('无法在资源管理器中打开（路径可能不存在）')
+    }
   }
 
   downloadFromBrowser = async () => {
@@ -1370,13 +1612,32 @@ export default class FileSection extends React.Component {
     e.stopPropagation()
   }
 
+  renderHighlightedName (name) {
+    const query = this.props.speedQuery || ''
+    const source = String(name || '')
+    if (!query) {
+      return source
+    }
+    const idx = source.toLowerCase().indexOf(query.toLowerCase())
+    if (idx < 0) {
+      return source
+    }
+    return (
+      <>
+        {source.slice(0, idx)}
+        <mark className='sftp-speed-mark'>{source.slice(idx, idx + query.length)}</mark>
+        {source.slice(idx + query.length)}
+      </>
+    )
+  }
+
   renderLinkName (name) {
     const { file } = this.state
     const linked = file.isSymbolicLink || file.isSymbol
     const target = file.target
     return (
       <>
-        {name}
+        {this.renderHighlightedName(name)}
         {
           linked && target
             ? <span className='sftp-link-target'> {'->'} {target}</span>
@@ -1454,7 +1715,7 @@ export default class FileSection extends React.Component {
   }
 
   itemToMenuFormat = (r) => {
-    const { func, text, disabled, icon, subText, requireConfirm, children } = r
+    const { func, text, disabled, icon, iconNode, subText, requireConfirm, children } = r
     const IconCom = iconsMap[icon]
     const item = {
       key: func,
@@ -1463,7 +1724,9 @@ export default class FileSection extends React.Component {
       extra: subText,
       danger: requireConfirm
     }
-    if (IconCom) {
+    if (iconNode) {
+      item.icon = iconNode
+    } else if (IconCom) {
       item.icon = <IconCom />
     }
     if (children?.length) {
@@ -1541,19 +1804,34 @@ export default class FileSection extends React.Component {
       res.push({
         func: 'refresh',
         icon: 'ReloadOutlined',
-        text: '刷新'
+        text: '刷新',
+        subText: 'F5'
       })
       res.push({
         func: 'doEnterDirectory',
         icon: 'EnterOutlined',
         text: e('enter')
       })
+      if (typeof this.props.listDirFiles === 'function') {
+        const rootPath = this.getHierarchyRootPath()
+        res.push({
+          func: 'hierarchy-submenu',
+          icon: 'ApartmentOutlined',
+          text: '层级打开',
+          children: this.buildHierarchyMenuChildren(rootPath)
+        })
+      }
     }
     if (shouldShowSelectedMenu && hasHost) {
       res.push({
         func: 'enqueueTransfer',
         icon: iconType,
         text: `加入传输队列:${e('selected')}(${len})`
+      })
+      res.push({
+        func: 'saveAs',
+        icon: 'DownloadOutlined',
+        text: `另存为…:${e('selected')}(${len})`
       })
     }
     if (
@@ -1576,6 +1854,11 @@ export default class FileSection extends React.Component {
         icon: iconType,
         text: '加入传输队列'
       })
+      res.push({
+        func: 'saveAs',
+        icon: 'DownloadOutlined',
+        text: '另存为…'
+      })
       // if (isDirectory && !this.props.isFtp) {
       //   res.push({
       //     func: 'zipAndTransfer',
@@ -1583,6 +1866,21 @@ export default class FileSection extends React.Component {
       //     text: e('compressAndTransfer')
       //   })
       // }
+    }
+    // Local-only: save-as to another folder (no remote host tab)
+    if (isLocal && isRealFile && !hasHost && !shouldShowSelectedMenu) {
+      res.push({
+        func: 'saveAs',
+        icon: 'DownloadOutlined',
+        text: '另存为…'
+      })
+    }
+    if (isLocal && isRealFile && !hasHost && shouldShowSelectedMenu) {
+      res.push({
+        func: 'saveAs',
+        icon: 'DownloadOutlined',
+        text: `另存为…:${e('selected')}(${len})`
+      })
     }
     if (!isDirectory && isRealFile) {
       res.push({
@@ -1726,7 +2024,8 @@ export default class FileSection extends React.Component {
       res.push({
         func: 'refresh',
         icon: 'ReloadOutlined',
-        text: e('refresh')
+        text: e('refresh'),
+        subText: 'F5'
       })
     }
     if (
@@ -1757,8 +2056,27 @@ export default class FileSection extends React.Component {
   }
 
   onContextMenu = ({ key }) => {
-    // If it's not the submenu itself
-    if (key === 'more-submenu' || key === 'new-submenu' || typeof this[key] !== 'function') {
+    if (
+      key === 'more-submenu' ||
+      key === 'new-submenu' ||
+      key === 'hierarchy-submenu' ||
+      key.startsWith('hierarchy-submenu:') ||
+      key.startsWith('hierarchy-loading:') ||
+      key.startsWith('hierarchy-empty:')
+    ) {
+      return
+    }
+    if (key.startsWith('hierarchyOpen:')) {
+      const dirPath = decodeURIComponent(key.slice('hierarchyOpen:'.length))
+      this.openHierarchyPath(dirPath)
+      return
+    }
+    if (key.startsWith('hierarchyFile:')) {
+      const filePath = decodeURIComponent(key.slice('hierarchyFile:'.length))
+      this.openHierarchyFile(filePath)
+      return
+    }
+    if (typeof this[key] !== 'function') {
       return
     }
     this[key]()
@@ -1810,9 +2128,7 @@ export default class FileSection extends React.Component {
       symbolicLinkText = (isSymbolicLink || file.isSymbol)
         ? <sup className='color-blue symbolic-link-icon'>*</sup>
         : null
-      if ((isSymbolicLink || file.isSymbol) && file.target) {
-        value = this.renderLinkName(file.name)
-      }
+      value = this.renderLinkName(file.name)
     } else if (id === 'mode') {
       value = permission2mode(mode2permission(value))
     } else if (id.toLowerCase().includes('time')) {
@@ -1857,10 +2173,14 @@ export default class FileSection extends React.Component {
       return this.renderEditing(file)
     }
     const selected = selectedFiles.has(id)
+    const speedQuery = this.props.speedQuery || ''
+    const speedOn = !!speedQuery
     const className = classnames('sftp-item', cls, type, {
       directory: isDirectory,
       selected,
-      'sftp-tree-item': this.props.layout === 'tree'
+      'sftp-tree-item': this.props.layout === 'tree',
+      'sftp-speed-hit': speedOn && this.props.speedHit,
+      'sftp-speed-miss': speedOn && !this.props.speedHit && !isParent && !file.isEmpty
     })
     const props = {
       className,

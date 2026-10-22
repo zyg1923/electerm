@@ -279,6 +279,7 @@ export const contextMenuMixin = {
   },
 
   askUserConfirm (opts = {}) {
+    if (this._pasteConfirmOpen) return
     const text = opts.text != null ? opts.text : readClipboard()
     const lines = countNonEmptyLines(text)
     const multiline = opts.reason === 'multiline' || isMultilinePaste(text)
@@ -293,6 +294,7 @@ export const contextMenuMixin = {
         </p>
         )
       : <p>{e('paste')}:</p>
+    this._pasteConfirmOpen = true
     Modal.confirm({
       title,
       content: (
@@ -307,12 +309,22 @@ export const contextMenuMixin = {
       ),
       okText: e('ok'),
       cancelText: e('cancel'),
-      onOk: () => this.onPaste(true)
+      enterConfirm: true,
+      // Reuse already-read clipboard text — avoid sync IPC on confirm
+      onOk: () => {
+        this._pasteConfirmOpen = false
+        return this.onPaste(true, text)
+      },
+      onCancel: () => {
+        this._pasteConfirmOpen = false
+      }
     })
   },
 
-  async onPaste (skipTextLengthCheck) {
-    let selected = await readClipboardAsync()
+  async onPaste (skipTextLengthCheck, textOverride) {
+    let selected = textOverride != null
+      ? String(textOverride)
+      : await readClipboardAsync()
     if (!skipTextLengthCheck) {
       const check = this.pasteNeedsConfirm(selected)
       if (check.need && !window.et.isWebApp) {
@@ -322,8 +334,8 @@ export const contextMenuMixin = {
     if (isWin && this.isRemote()) {
       selected = selected.replace(/\r\n/g, '\n')
     }
-    this.term.paste(selected || '')
-    this.term.focus()
+    this.term?.paste(selected || '')
+    this.term?.focus()
   },
 
   onPasteSelected () {
@@ -751,11 +763,16 @@ export const contextMenuMixin = {
     if (shift && this._lineAnchor != null) {
       const start = Math.min(this._lineAnchor, line)
       const end = Math.max(this._lineAnchor, line)
+      this._suppressCopyOnce = true
       this.term.selectLines(start, end)
       const text = this.term.getSelection()
       if (text && text.trim()) {
-        this.copyToClipboard(text)
-        message.success(`已复制 ${end - start + 1} 行`)
+        window.pre.writeClipboard(text)
+        message.success({
+          content: `已复制 ${end - start + 1} 行`,
+          key: 'copy-message',
+          duration: 2
+        })
       }
       return
     }

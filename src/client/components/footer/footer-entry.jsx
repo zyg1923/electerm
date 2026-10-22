@@ -5,12 +5,21 @@ import {
   Badge,
   Switch
 } from 'antd'
-import { BarChartOutlined, TranslationOutlined, DoubleRightOutlined, FunctionOutlined } from '@ant-design/icons'
+import {
+  BarChartOutlined,
+  TranslationOutlined,
+  DoubleRightOutlined,
+  FunctionOutlined,
+  VerticalAlignBottomOutlined
+} from '@ant-design/icons'
 import './footer.styl'
 import { statusMap, minTerminalFontSize, isWin } from '../../common/constants'
+import { opsTaskStatus } from '../../common/ops-constants'
+import { normalizeEncodeLabel } from '../../common/safe-text-decoder'
 import BatchInput from './batch-input'
 import encodes from '../bookmark-form/common/encodes'
 import { refs } from '../common/ref'
+import Modal from '../common/modal'
 import Qm from '../quick-commands/quick-commands-select'
 import TriggerSessionModal from '../triggers/trigger-session-modal'
 import AIIcon from '../icons/ai-icon'
@@ -36,11 +45,79 @@ export default auto(function FooterEntry (props) {
     })
   }
 
+  function currentEncoding () {
+    const id = props.store.activeTabId
+    const term = refs.get('term-' + id)
+    const tab = props.store.currentTab
+    return normalizeEncodeLabel(term?.encode || tab?.encode || 'utf-8')
+  }
+
   function handleSwitchEncoding (encode) {
-    const term = refs.get('term-' + props.store.activeTabId)
-    if (term) {
-      term.switchEncoding(encode)
+    const id = props.store.activeTabId
+    const term = refs.get('term-' + id)
+    let next = normalizeEncodeLabel(encode)
+    try {
+      if (term?.switchEncoding) {
+        next = term.switchEncoding(next) || next
+      }
+    } catch (err) {
+      next = 'utf-8'
+      try {
+        term?.switchEncoding?.(next)
+      } catch (e2) {}
     }
+    if (id) {
+      window.store.updateTab(id, { encode: next })
+    }
+  }
+
+  function currentLineDisplay () {
+    // 只用 store.tab，保证 Switch 可开可关（manate 能追踪）
+    const tab = props.store.currentTab
+    return !!(tab?.showLineNumbers || tab?.singleLineDisplay)
+  }
+
+  function handleToggleLineDisplay (checked) {
+    const id = props.store.activeTabId
+    const term = refs.get('term-' + id)
+    const on = !!checked
+    if (id) {
+      window.store.updateTab(id, {
+        showLineNumbers: on,
+        // 清掉旧字段，避免关不掉
+        singleLineDisplay: false
+      })
+    }
+    term?.setShowLineNumbers?.(on)
+  }
+
+  function handleScrollToBottom () {
+    const id = props.store.activeTabId
+    const term = refs.get('term-' + id)
+    term?.scrollTerminalToBottom?.()
+  }
+
+  /** 切换管理员会重启本地终端并杀掉旧进程，检查是否有进行中的任务 */
+  function getRunningWorkOnTab (tabId) {
+    if (!tabId) return null
+    const store = window.store
+    const tab = store.tabs.find(t => t.id === tabId)
+    const transfers = (store.fileTransfers || []).filter(t => t.tabId === tabId)
+    const ops = (store.opsTasks || []).filter(t => {
+      if (t.status !== opsTaskStatus.running && t.status !== 'running') return false
+      if (t.tabId === tabId) return true
+      const targets = t.meta?.targets || t.targets || []
+      return Array.isArray(targets) && targets.includes(tabId)
+    })
+    const parts = []
+    if (tab?.isTransporting || transfers.length) {
+      parts.push(transfers.length ? `${transfers.length} 个文件传输` : '文件传输')
+    }
+    if (ops.length) {
+      parts.push(`${ops.length} 个运维任务`)
+    }
+    if (!parts.length) return null
+    return parts.join('、')
   }
 
   function isLoading () {
@@ -118,19 +195,23 @@ export default auto(function FooterEntry (props) {
   }
 
   function renderEncodingInfo () {
+    let encode = currentEncoding()
+    const encodeOptions = encodes.includes(encode)
+      ? encodes
+      : [encode, ...encodes]
     const selectProps = {
       style: {
-        minWidth: 30
+        minWidth: 72
       },
-      placeholder: e('encode'),
-      defaultValue: props.store.currentTab?.encode,
-      onSelect: handleSwitchEncoding,
+      value: encode,
+      onChange: handleSwitchEncoding,
       size: 'small',
       variant: 'borderless',
-      popupMatchSelectWidth: false
+      popupMatchSelectWidth: false,
+      title: `${e('encode')}: ${String(encode).toUpperCase()}`
     }
     if (props.store.isMobile) {
-      const items = encodes.map(k => {
+      const items = encodeOptions.map(k => {
         return {
           key: k,
           label: k.toUpperCase(),
@@ -144,9 +225,13 @@ export default auto(function FooterEntry (props) {
             placement='topRight'
             trigger={['click']}
           >
-            <TranslationOutlined
-              className='pointer font18 mobile-encode-trigger'
-            />
+            <span
+              className='pointer font12 mobile-encode-trigger'
+              title={`${e('encode')}: ${String(encode).toUpperCase()}`}
+            >
+              <TranslationOutlined className='font16 mg1r' />
+              {String(encode).toUpperCase()}
+            </span>
           </Dropdown>
         </div>
       )
@@ -158,7 +243,7 @@ export default auto(function FooterEntry (props) {
             {...selectProps}
           >
             {
-              encodes.map(k => {
+              encodeOptions.map(k => {
                 return (
                   <Option key={k} value={k}>
                     {k.toUpperCase()}
@@ -168,6 +253,32 @@ export default auto(function FooterEntry (props) {
             }
           </Select>
         </div>
+      </div>
+    )
+  }
+
+  function renderLineDisplayToggle () {
+    const checked = currentLineDisplay()
+    return (
+      <div className='terminal-footer-unit terminal-footer-oneline' title='行显示：在输出左侧显示行号（第一行为 1）'>
+        <span className='terminal-footer-oneline-label'>行显示</span>
+        <Switch
+          size='small'
+          checked={checked}
+          onChange={handleToggleLineDisplay}
+        />
+      </div>
+    )
+  }
+
+  function renderScrollBottom () {
+    return (
+      <div className='terminal-footer-unit terminal-footer-scroll-bottom'>
+        <VerticalAlignBottomOutlined
+          className='pointer font14'
+          title='滚动到底部'
+          onClick={handleScrollToBottom}
+        />
       </div>
     )
   }
@@ -239,7 +350,7 @@ export default auto(function FooterEntry (props) {
     return !tab.type || tab.type === 'local'
   }
 
-  function reopenLocalShell (shell, admin) {
+  function doReopenLocalShell (shell, admin) {
     const id = props.store.activeTabId
     const execWindows = shell === 'cmd'
       ? 'System32/cmd.exe'
@@ -250,7 +361,37 @@ export default auto(function FooterEntry (props) {
       localShell: shell,
       localAdmin: !!admin
     })
+    // reloadTab 会关掉旧终端并杀掉进程，此前任务不会继续
     window.store.reloadTab(id)
+  }
+
+  function reopenLocalShell (shell, admin, { fromAdminToggle } = {}) {
+    const id = props.store.activeTabId
+    const work = getRunningWorkOnTab(id)
+    const shellChanging = !fromAdminToggle
+    // 管理员切换必确认；CMD/PowerShell 切换时若有进行中任务也确认
+    if (work || fromAdminToggle) {
+      const title = fromAdminToggle
+        ? (admin ? '切换为管理员运行？' : '关闭管理员运行？')
+        : '切换终端类型？'
+      let tip
+      if (work && shellChanging) {
+        tip = `当前标签仍有进行中的任务（${work}）。切换会重启本地终端并中断这些任务，是否继续？`
+      } else if (work && fromAdminToggle) {
+        tip = `当前标签仍有进行中的任务（${work}）。切换会重启本地终端并中断这些任务，是否继续？`
+      } else {
+        tip = '切换管理员会重启本地终端，当前会话中未保存的输出/进程将丢失，是否继续？'
+      }
+      Modal.confirm({
+        title,
+        content: tip,
+        okText: '继续切换 (Ctrl+Enter)',
+        cancelText: '取消 (Esc)',
+        onOk: () => doReopenLocalShell(shell, admin)
+      })
+      return
+    }
+    doReopenLocalShell(shell, admin)
   }
 
   function renderLocalShell () {
@@ -278,7 +419,7 @@ export default auto(function FooterEntry (props) {
         <Switch
           size='small'
           checked={admin}
-          onChange={(next) => reopenLocalShell(shell, next)}
+          onChange={(next) => reopenLocalShell(shell, next, { fromAdminToggle: true })}
         />
       </div>
     )
@@ -378,6 +519,8 @@ export default auto(function FooterEntry (props) {
         {renderTriggers()}
         {renderBatchInputs()}
         {renderEncodingInfo()}
+        {renderLineDisplayToggle()}
+        {renderScrollBottom()}
         {renderInfoIcon()}
         {renderLocalShell()}
         {renderZoomRatio()}

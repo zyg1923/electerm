@@ -24,7 +24,7 @@ function connectWithOptions (opts, batch) {
   store.addTab(tabOptions)
 }
 
-export default function QuickConnect ({ batch, inputOnly }) {
+export default function QuickConnect ({ batch, inputOnly, onConnected }) {
   const [showInput, setShowInput] = useState(false)
   const [inputValue, setInputValue] = useState('')
   const inputRef = useRef(null)
@@ -62,6 +62,7 @@ export default function QuickConnect ({ batch, inputOnly }) {
     connectWithOptions(opts, batch)
     setInputValue('')
     setShowInput(false)
+    onConnected?.()
   }
 
   function renderInput () {

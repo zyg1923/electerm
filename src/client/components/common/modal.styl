@@ -31,6 +31,8 @@
   box-shadow 0 6px 16px 0 rgba(0, 0, 0, 0.08), 0 3px 6px -4px rgba(0, 0, 0, 0.12), 0 9px 28px 8px rgba(0, 0, 0, 0.05)
   margin-top 50px
   max-width calc(100vw - 48px)
+  -webkit-user-select none
+  user-select none
 
 .custom-modal-header
   display flex
@@ -38,6 +40,8 @@
   justify-content space-between
   padding 16px 24px
   border-bottom 1px solid var(--main-darker)
+  -webkit-user-select none
+  user-select none
 
 .custom-modal-title
   font-size 16px
@@ -48,6 +52,12 @@
   overflow hidden
   text-overflow ellipsis
   white-space nowrap
+  -webkit-user-select none
+  user-select none
+
+.custom-modal-hotkey-hint
+  -webkit-user-select none
+  user-select none
 
 .custom-modal-close
   display flex
@@ -63,6 +73,8 @@
   color var(--text)
   cursor pointer
   transition background-color 0.2s
+  -webkit-user-select none
+  user-select none
   &:hover
     background var(--main-darker)
   &:focus
@@ -71,11 +83,34 @@
 .custom-modal-body
   padding 0 24px 24px 24px
   color var(--text)
+  -webkit-user-select none
+  user-select none
+  input,
+  textarea,
+  select,
+  [contenteditable="true"],
+  .ant-input,
+  .ant-input-affix-wrapper,
+  .ant-input-number-input,
+  .ant-select-selection-search-input,
+  .ant-mentions,
+  .allow-select
+    -webkit-user-select text
+    user-select text
+
+.custom-modal-hotkey-hint
+  margin-top 12px
+  font-size 12px
+  opacity 0.65
+  -webkit-user-select none
+  user-select none
 
 .custom-modal-footer
   padding 12px 24px
   border-top 1px solid var(--main-darker)
   text-align right
+  -webkit-user-select none
+  user-select none
 
 .custom-modal-footer-buttons
   display flex

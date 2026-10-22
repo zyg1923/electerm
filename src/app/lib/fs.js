@@ -316,7 +316,11 @@ async function listWslDistros () {
 
 const readCustom = (p1, len, ...args) => {
   return new Promise((resolve, reject) => {
-    fs.read(p1, new Uint8Array(len), ...args, (err, n, buffer) => {
+    const nlen = Number(len)
+    if (!Number.isInteger(nlen) || nlen < 0 || nlen > 0x7fffffff) {
+      return reject(new Error('invalid read length'))
+    }
+    fs.read(p1, new Uint8Array(nlen), ...args, (err, n, buffer) => {
       if (err) {
         return reject(err)
       }

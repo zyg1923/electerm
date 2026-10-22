@@ -10,11 +10,14 @@ const id = 's'
 window.et.wsOpened = false
 
 export const initWsCommon = async () => {
-  if (window.et.wsOpened) {
+  const live = window.et.commonWs && !window.et.commonWs.closed
+  if (window.et.wsOpened && live) {
     return
   }
+  window.et.wsOpened = false
   const ws = await initWs('common', id, undefined, true)
   if (!ws) {
+    window.et.commonWs = null
     return
   }
   window.et.wsOpened = true
@@ -29,8 +32,11 @@ window.pre.ipcOnEvent('power-resume', initWsCommon)
 
 const wsFetch = async (data, options = {}) => {
   const { silent = false } = options
-  if (!window.et.wsOpened) {
+  if (!window.et.wsOpened || !window.et.commonWs || window.et.commonWs.closed) {
     await initWsCommon()
+  }
+  if (!window.et.commonWs) {
+    throw new Error('本地通道未就绪，请刷新窗口或重启应用后再连 SSH')
   }
   const id = generate()
   return new NewPromise((resolve, reject) => {

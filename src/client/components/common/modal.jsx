@@ -5,8 +5,9 @@
 
 import { CloseOutlined } from '@ant-design/icons'
 import classnames from 'classnames'
-import React, { useEffect } from 'react'
+import React, { useEffect, useId } from 'react'
 import { createRoot } from 'react-dom/client'
+import { ensureEscLayer, registerEscModal } from '../../common/esc-layer'
 import './modal.styl'
 
 export default function Modal (props) {
@@ -22,6 +23,7 @@ export default function Modal (props) {
     maskClosable = true,
     onCancel
   } = props
+  const reactId = useId()
 
   function handleMaskClick (e) {
     if (e.target === e.currentTarget && maskClosable && onCancel) {
@@ -34,6 +36,19 @@ export default function Modal (props) {
       onCancel()
     }
   }
+
+  useEffect(() => {
+    ensureEscLayer()
+  }, [])
+
+  useEffect(() => {
+    if (!open || !onCancel) return undefined
+    return registerEscModal({
+      id: `modal-${reactId}`,
+      zIndex,
+      onCancel
+    })
+  }, [open, onCancel, zIndex, reactId])
 
   if (!open) {
     return null
@@ -53,29 +68,6 @@ export default function Modal (props) {
     className
   )
 
-  useEffect(() => {
-    if (!open) return
-
-    const handleKeyDown = (e) => {
-      if (e.key === 'Escape') {
-        if (onCancel) {
-          onCancel()
-          e.preventDefault()
-        }
-      } else if ((e.key === 'Enter' || e.key === ' ')) {
-        // For confirm, Enter/Space confirms
-        const okBtn = document.querySelector('.custom-modal-ok-btn')
-        if (okBtn) {
-          okBtn.click()
-          e.preventDefault()
-        }
-      }
-    }
-
-    document.addEventListener('keydown', handleKeyDown)
-    return () => document.removeEventListener('keydown', handleKeyDown)
-  }, [open, onCancel])
-
   return (
     <div className={cls} style={modalStyle}>
       <div
@@ -86,6 +78,7 @@ export default function Modal (props) {
         <div
           className='custom-modal-content'
           style={contentStyle}
+          onClick={e => e.stopPropagation()}
         >
           {title && (
             <div className='custom-modal-header'>
@@ -119,8 +112,8 @@ function createModalInstance (type, options) {
   const {
     title,
     content,
-    okText = 'OK',
-    cancelText = 'Cancel',
+    okText = '确定',
+    cancelText = '取消',
     onOk,
     onCancel,
     ...rest
@@ -130,8 +123,12 @@ function createModalInstance (type, options) {
   document.body.appendChild(container)
 
   const root = createRoot(container)
+  let closed = false
 
   const destroy = () => {
+    if (closed) return
+    closed = true
+    document.removeEventListener('keydown', onKeyDown, true)
     if (root && container && container.parentNode) {
       root.unmount()
       document.body.removeChild(container)
@@ -139,20 +136,74 @@ function createModalInstance (type, options) {
   }
 
   const handleOk = () => {
-    if (onOk) {
-      onOk()
-    }
+    if (closed) return
+    const cb = onOk
+    // Close first so a slow/hanging onOk (e.g. sync clipboard IPC) cannot
+    // leave the dialog stuck open.
     destroy()
+    if (cb) {
+      try {
+        Promise.resolve(cb()).catch(err => {
+          console.error('[Modal.confirm] onOk failed:', err)
+        })
+      } catch (err) {
+        console.error('[Modal.confirm] onOk threw:', err)
+      }
+    }
   }
 
   const handleCancel = () => {
-    if (onCancel) {
-      onCancel()
-    }
+    if (closed) return
+    const cb = onCancel
     destroy()
+    if (cb) {
+      try {
+        cb()
+      } catch (err) {
+        console.error('[Modal.confirm] onCancel threw:', err)
+      }
+    }
   }
 
   const hasCancel = type === 'confirm'
+
+  // Enter confirms when the dialog says so. The terminal keeps a hidden
+  // textarea focused, so "any textarea" must not block the shortcut — only
+  // an input that actually lives inside this dialog.
+  const enterConfirm = !!options.enterConfirm
+  const typingInDialog = (ev) => {
+    const el = ev.target
+    if (!el || !container.contains(el)) return false
+    const tag = el.tagName
+    return tag === 'TEXTAREA' || tag === 'INPUT' || tag === 'SELECT' || el.isContentEditable
+  }
+  const onKeyDown = (ev) => {
+    if (closed || ev.key !== 'Enter' || ev.isComposing) return
+    const typing = typingInDialog(ev)
+    const modified = ev.ctrlKey || ev.metaKey
+    if (type === 'confirm') {
+      if (!enterConfirm && !modified) return
+      if (typing && !modified) return
+    } else if (typing && !modified) {
+      return
+    }
+    ev.preventDefault()
+    ev.stopPropagation()
+    handleOk()
+  }
+  document.addEventListener('keydown', onKeyDown, true)
+
+  const hotkeyHint = enterConfirm
+    ? 'Esc 取消 · Enter 确认'
+    : 'Esc 取消 · Ctrl+Enter 确认'
+  const body = hasCancel
+    ? (
+      <div>
+        <div>{content}</div>
+        <div className='custom-modal-hotkey-hint'>{hotkeyHint}</div>
+      </div>
+      )
+    : content
 
   const footer = (
     <div className='custom-modal-footer-buttons'>
@@ -175,13 +226,30 @@ function createModalInstance (type, options) {
     </div>
   )
 
+  const handleDismiss = () => {
+    if (hasCancel) {
+      handleCancel()
+      return
+    }
+    // info modal: Esc / mask / X — still run caller onCancel (e.g. clear timers)
+    const cb = onCancel
+    destroy()
+    if (cb) {
+      try {
+        cb()
+      } catch (err) {
+        console.error('[Modal.info] onCancel threw:', err)
+      }
+    }
+  }
+
   const modalProps = {
     ...rest,
     title,
     open: true,
-    onCancel: hasCancel ? handleCancel : destroy,
+    onCancel: handleDismiss,
     footer,
-    children: content
+    children: body
   }
 
   root.render(<Modal {...modalProps} />)
@@ -191,26 +259,49 @@ function createModalInstance (type, options) {
     const {
       title: newTitle,
       content: newContent,
-      okText: newOkText = 'OK',
-      cancelText: newCancelText = 'Cancel',
+      okText: newOkText = '确定',
+      cancelText: newCancelText = '取消',
       onOk: newOnOk,
       onCancel: newOnCancel,
       ...newRest
     } = updatedOptions
 
     const newHandleOk = () => {
-      if (newOnOk) {
-        newOnOk()
-      }
+      if (closed) return
+      const cb = newOnOk
       destroy()
+      if (cb) {
+        try {
+          Promise.resolve(cb()).catch(err => {
+            console.error('[Modal.confirm] onOk failed:', err)
+          })
+        } catch (err) {
+          console.error('[Modal.confirm] onOk threw:', err)
+        }
+      }
     }
 
     const newHandleCancel = () => {
-      if (newOnCancel) {
-        newOnCancel()
-      }
+      if (closed) return
+      const cb = newOnCancel
       destroy()
+      if (cb) {
+        try {
+          cb()
+        } catch (err) {
+          console.error('[Modal.confirm] onCancel threw:', err)
+        }
+      }
     }
+
+    const newBody = hasCancel
+      ? (
+        <div>
+          <div>{newContent}</div>
+          <div className='custom-modal-hotkey-hint'>{hotkeyHint}</div>
+        </div>
+        )
+      : newContent
 
     const newFooter = (
       <div className='custom-modal-footer-buttons'>
@@ -233,13 +324,29 @@ function createModalInstance (type, options) {
       </div>
     )
 
+    const newHandleDismiss = () => {
+      if (hasCancel) {
+        newHandleCancel()
+        return
+      }
+      const cb = newOnCancel
+      destroy()
+      if (cb) {
+        try {
+          cb()
+        } catch (err) {
+          console.error('[Modal.info] onCancel threw:', err)
+        }
+      }
+    }
+
     const newModalProps = {
       ...newRest,
       title: newTitle,
       open: true,
-      onCancel: hasCancel ? newHandleCancel : destroy,
+      onCancel: newHandleDismiss,
       footer: newFooter,
-      children: newContent
+      children: newBody
     }
 
     root.render(<Modal {...newModalProps} />)

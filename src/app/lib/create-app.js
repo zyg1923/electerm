@@ -21,6 +21,11 @@ setupCrashReporter()
 
 exports.createApp = async function () {
   app.setName(packInfo.name)
+  // Windows: process-level AppUserModelID so secondary windows can override
+  // with setAppDetails and appear separately in Alt+Tab / taskbar.
+  if (process.platform === 'win32' && typeof app.setAppUserModelId === 'function') {
+    app.setAppUserModelId('org.electerm.electerm')
+  }
   // Set desktop name so Linux taskbars (e.g. UOS/Deepin dde-dock) can match
   // the window to the .desktop file embedded in the AppImage.
   if (process.platform === 'linux' && app.setDesktopName) {

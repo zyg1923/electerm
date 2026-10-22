@@ -30,7 +30,9 @@ import {
   opsQuickActionsLsKey,
   opsQuickRunLogsLsKey,
   opsDiaryLsKey,
-  opsDiaryEventsLsKey
+  opsDiaryEventsLsKey,
+  opsDiaryTimedRemindsLsKey,
+  opsUiLsKey
 } from '../common/constants'
 import * as ls from '../common/safe-local-storage'
 import { exclude } from 'manate'
@@ -40,12 +42,12 @@ const e = window.translate
 
 function getDefaultBookmarkGroups (bookmarks) {
   return [
-    JSON.stringify({
+    {
       title: e(defaultBookmarkGroupId),
       id: defaultBookmarkGroupId,
-      bookmarkIds: bookmarks.map(d => d.id),
+      bookmarkIds: (bookmarks || []).map(d => d.id).filter(Boolean),
       color: '#0088cc'
-    })
+    }
   ]
 }
 
@@ -100,7 +102,7 @@ export default () => {
     _batchInputSelectedTabIds: new Set(),
     aiChatHistory: [],
     agentRunning: false,
-    currentChatSessionId: window.localStorage.getItem(lastAiChatSessionIdKey) || '',
+    currentChatSessionId: ls.getItem(lastAiChatSessionIdKey) || '',
     showChatSessions: false,
 
     // sftp
@@ -224,7 +226,8 @@ export default () => {
 
     // ops center
     opsCenterVisible: false,
-    opsCenterTab: 'commands',
+    opsUiState: ls.getItemJSON(opsUiLsKey, {}),
+    opsCenterTab: ls.getItemJSON(opsUiLsKey, {}).opsCenterTab || 'commands',
     opsFileEditRequest: null,
     opsCenterReveal: 0,
     opsTasks: [],
@@ -242,6 +245,9 @@ export default () => {
     opsQuickRunLogs: ls.getItemJSON(opsQuickRunLogsLsKey, []),
     opsDiaryEntries: ls.getItemJSON(opsDiaryLsKey, []),
     opsDiaryEvents: ls.getItemJSON(opsDiaryEventsLsKey, []),
+    opsDiaryTimedReminds: ls.getItemJSON(opsDiaryTimedRemindsLsKey, []),
+    // set by global check-in toast → open diary editor in ops center
+    opsDiaryQuickWriteRequest: null,
     opsDownloadRenamePolicy: 'hostSuffix',
     archiveDialog: {
       open: false,

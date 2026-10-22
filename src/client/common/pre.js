@@ -4,7 +4,8 @@ const {
   ipcOffEvent,
   runGlobalAsync,
   getZoomFactor,
-  setZoomFactor
+  setZoomFactor,
+  startFileDrag
 } = window.api
 
 const props = runSync('getConstants')
@@ -35,7 +36,12 @@ window.pre = {
 
   osInfo: () => runSync('osInfo'),
   runGlobalAsync,
-  runSync
+  runSync,
+  startFileDrag: (filePaths) => {
+    if (typeof startFileDrag === 'function') {
+      startFileDrag(filePaths)
+    }
+  }
 }
 
 const path = {

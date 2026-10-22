@@ -3,6 +3,7 @@
  */
 
 import { useState } from 'react'
+import { useOpsState } from './ops-form-state'
 import {
   Button,
   Select,
@@ -20,10 +21,10 @@ import { opsTaskStatus } from '../../common/ops-constants'
 
 export default function RelayPanel () {
   const { tabs } = useOpsTabSelect()
-  const [sourceTabId, setSourceTabId] = useState('')
-  const [targetTabId, setTargetTabId] = useState('')
-  const [fromPath, setFromPath] = useState('')
-  const [toPath, setToPath] = useState('')
+  const [sourceTabId, setSourceTabId] = useOpsState('relay.sourceTabId', '')
+  const [targetTabId, setTargetTabId] = useOpsState('relay.targetTabId', '')
+  const [fromPath, setFromPath] = useOpsState('relay.fromPath', '')
+  const [toPath, setToPath] = useOpsState('relay.toPath', '')
   const [state, setState] = useState(null)
 
   const options = tabs.map(t => ({

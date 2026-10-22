@@ -314,11 +314,19 @@ class Tab extends Component {
   }
 
   closeTabsRight = () => {
-    window.store.closeTabsRight(this.props.tab.id)
+    const { tabs, tabIndex, tab } = this.props
+    if (tabIndex >= (tabs?.length || 0) - 1) {
+      return
+    }
+    window.store.closeTabsRight(tab.id)
   }
 
   closeTabsLeft = () => {
-    window.store.closeTabsLeft(this.props.tab.id)
+    const { tabIndex, tab } = this.props
+    if (tabIndex <= 0) {
+      return
+    }
+    window.store.closeTabsLeft(tab.id)
   }
 
   togglePin = () => {
@@ -350,15 +358,17 @@ class Tab extends Component {
         icon: <iconsMap.CloseCircleOutlined />,
         label: e('closeOtherTabs')
       },
-      !noLeft && {
+      {
         key: 'closeTabsLeft',
         icon: <iconsMap.CloseCircleOutlined />,
-        label: e('closeTabLeft')
+        label: e('closeTabLeft'),
+        disabled: noLeft
       },
-      !noRight && {
+      {
         key: 'closeTabsRight',
         icon: <iconsMap.CloseCircleOutlined />,
-        label: e('closeTabRight')
+        label: e('closeTabRight'),
+        disabled: noRight
       },
       {
         key: 'newTab',

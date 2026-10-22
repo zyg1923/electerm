@@ -35,11 +35,12 @@ import FileTreeTable from './file-tree-ui'
 import deepCopy from 'json-deep-copy'
 import isValidPath from '../../common/is-valid-path'
 import normalizeRemotePath from '../../common/normalize-remote-path'
-import { LoadingOutlined, ReloadOutlined, UnorderedListOutlined, ApartmentOutlined, MinusOutlined, PlusOutlined } from '@ant-design/icons'
+import { LoadingOutlined, ReloadOutlined, UnorderedListOutlined, ApartmentOutlined, MinusOutlined, PlusOutlined, PaperClipOutlined } from '@ant-design/icons'
 import * as owner from './owner-list'
 import AddressBar from './address-bar'
 import getProxy from '../../common/get-proxy'
 import { createTerm } from '../terminal/terminal-apis'
+import { getItem, setItem } from '../../common/safe-local-storage'
 import './sftp.styl'
 
 const e = window.translate
@@ -51,7 +52,7 @@ const treeDepthKey = type => `electerm-sftp-tree-depth-${type}`
 
 function readStored (key, fallback) {
   try {
-    const v = window.localStorage.getItem(key)
+    const v = getItem(key)
     return v == null || v === '' ? fallback : v
   } catch {
     return fallback
@@ -75,6 +76,11 @@ export default class Sftp extends Component {
       filePanelLayout: this.readFilePanelLayout()
     }
     this.retryCount = 0
+    this._sessionDead = false
+    this._deadPort = null
+    this._deadErrorLogged = false
+    this._attachInFlight = false
+    this._openingSftp = false
   }
 
   componentDidMount () {
@@ -82,6 +88,8 @@ export default class Sftp extends Component {
     refs.add(this.id, this)
     if (this.props.isFtp) {
       this.initFtpData()
+    } else {
+      this.tryAttachSession()
     }
     this.timer = setTimeout(() => {
       this.setState({
@@ -117,9 +125,22 @@ export default class Sftp extends Component {
         selectedFiles: new Set()
       })
     }
+    // 本地会话：文件面板换目录后，终端（cmd / PowerShell）自动 cd 过去
+    if (
+      prevState.localPath !== this.state.localPath &&
+      this.state.localPath &&
+      this.isLocalTabSession() &&
+      this.state.localPath !== this.props.cwd
+    ) {
+      this.syncLocalFolderToTerminal(this.state.localPath)
+    }
     if (
       this.props.sftpPathFollowSsh &&
-      prevProps.cwd !== this.props.cwd
+      (
+        prevProps.cwd !== this.props.cwd ||
+        !prevProps.sftpPathFollowSsh
+      ) &&
+      this.props.cwd
     ) {
       this.updateCwd(this.props.cwd)
     }
@@ -129,7 +150,18 @@ export default class Sftp extends Component {
       (!prevProps.tab?.authType && this.props.tab?.authType)
     )
     if (remoteJustEnabled && !(this.state.remote || []).length && !this.state.remoteLoading) {
+      this.tryAttachSession()
       this.initRemoteAll()
+    } else if (
+      this.shouldRenderRemote() &&
+      !this.props.isFtp &&
+      !this.sftp &&
+      !this.state.remoteLoading &&
+      !this._attachInFlight &&
+      !this._openingSftp &&
+      !this.isSessionPortDead()
+    ) {
+      this.tryAttachSession()
     }
   }
 
@@ -208,7 +240,7 @@ export default class Sftp extends Component {
         [`${k}UidTree`]: new Map(),
         [`${k}Keyword`]: '',
         [`${k}ViewMode`]: readStored(viewModeKey(k), 'tree'),
-        [`${k}TreeDepth`]: Number(readStored(treeDepthKey(k), '1')) || 1,
+        [`${k}TreeDepth`]: Math.min(5, Math.max(1, Number(readStored(treeDepthKey(k), '1')) || 1)),
         [`${k}TreeCache`]: {},
         [`${k}Expanded`]: {},
         [`${k}TreeLoading`]: {},
@@ -597,13 +629,164 @@ export default class Sftp extends Component {
     this[type + 'Dom'].onPaste()
   }
 
+  liveTermPort = () => {
+    const tabId = this.props.tab?.id
+    const term = tabId ? refs.get('term-' + tabId) : null
+    return term?.port ? Number(term.port) : null
+  }
+
+  isSessionPortDead = (port = this.liveTermPort() || this.port) => {
+    if (!this._sessionDead || this._deadPort == null) {
+      return false
+    }
+    if (port == null) {
+      return true
+    }
+    return Number(port) === Number(this._deadPort)
+  }
+
+  markSessionDead = (port) => {
+    const dead = port != null ? Number(port) : Number(this.port)
+    this._sessionDead = true
+    if (!Number.isNaN(dead)) {
+      this._deadPort = dead
+    }
+    this._attachInFlight = false
+    this._openingSftp = false
+    this._attachingPort = null
+  }
+
+  clearSessionDeadIfPortMoved = (port) => {
+    if (port == null || this._deadPort == null) {
+      return
+    }
+    if (Number(port) !== Number(this._deadPort)) {
+      this._sessionDead = false
+      this._deadPort = null
+      this._deadErrorLogged = false
+      this._sessionPortReloadTried = false
+      this._attachInFlight = false
+    }
+  }
+
   initData = (terminalId, port) => {
+    const portChanged = port && this.port && Number(port) !== Number(this.port)
+    const termChanged = terminalId && this.terminalId && terminalId !== this.terminalId
+    if (portChanged || termChanged) {
+      try { this.sftp?.destroy() } catch (e) {}
+      this.sftp = null
+    }
     this.terminalId = terminalId
     this.port = port
+    this.clearSessionDeadIfPortMoved(port)
+    if (this.isSessionPortDead(port)) {
+      return
+    }
     if (this.shouldRenderRemote()) {
       this.initRemoteAll()
     }
     this.initLocalAll()
+  }
+
+  /** Prefer live terminal session port — SFTP WS must hit session-server, not main :30975. */
+  resolveSessionPort = () => {
+    const tabId = this.props.tab?.id
+    const term = tabId ? refs.get('term-' + tabId) : null
+    const termPort = term?.port ? Number(term.port) : null
+    this.clearSessionDeadIfPortMoved(termPort)
+    if (this.isSessionPortDead(termPort || this.port)) {
+      return null
+    }
+    // Always prefer terminal's current port (survives soft-restart / session respawn)
+    if (term?.port) {
+      if (this.port && Number(this.port) !== Number(term.port)) {
+        try { this.sftp?.destroy() } catch (e) {}
+        this.sftp = null
+      }
+      this.port = term.port
+      this.terminalId = this.terminalId || tabId
+      return this.port
+    }
+    if (this.port) {
+      return this.port
+    }
+    return null
+  }
+
+  tryAttachSession = () => {
+    if (this.props.isFtp) {
+      return false
+    }
+    if (this._attachInFlight || this._openingSftp) {
+      return true
+    }
+    const tabId = this.props.tab?.id
+    const term = tabId ? refs.get('term-' + tabId) : null
+    const port = term?.port || this.port
+    if (!port) {
+      return false
+    }
+    this.clearSessionDeadIfPortMoved(port)
+    if (this.isSessionPortDead(port)) {
+      return false
+    }
+    if (this.sftp && Number(this.port) === Number(port)) {
+      return true
+    }
+    if (this._attachingPort === Number(port) && this.state.remoteLoading) {
+      return true
+    }
+    this._attachingPort = Number(port)
+    this._attachInFlight = true
+    this.initData(this.terminalId || tabId, port)
+    return true
+  }
+
+  /** SSH tab: wait until terminal child is up. This is NOT the remote :22/:21 port. */
+  waitForSessionPort = async (timeoutMs = 8000) => {
+    const started = Date.now()
+    let port = this.resolveSessionPort()
+    while (!port && Date.now() - started < timeoutMs) {
+      if (this.isSessionPortDead()) {
+        return null
+      }
+      await wait(200)
+      port = this.resolveSessionPort()
+    }
+    return port
+  }
+
+  /** Session child died (tray restart / crash) — drop stale SFTP and ask tab to reconnect. */
+  onSessionDead = () => {
+    this.markSessionDead(this.port)
+    try { this.sftp?.destroy() } catch (e) {}
+    this.sftp = null
+    this.port = null
+    this.setState({
+      remoteLoading: false,
+      loadingSftp: false
+    })
+  }
+
+  reloadTabForDeadSession = () => {
+    const tabId = this.props.tab?.id
+    if (!tabId || this._sessionPortReloadTried) {
+      return false
+    }
+    this._sessionPortReloadTried = true
+    this.onSessionDead()
+    notification.warning({
+      message: 'SFTP 会话端口已失效',
+      description: '正在重连 SSH 标签以恢复文件面板…',
+      duration: 3
+    })
+    try {
+      window.store.reloadTab(tabId)
+      return true
+    } catch (e) {
+      console.error('reloadTab for dead sftp session failed', e)
+      return false
+    }
   }
 
   shouldRenderRemote = () => {
@@ -632,6 +815,24 @@ export default class Sftp extends Component {
     )
   }
 
+  isLocalTabSession = () => {
+    const tab = this.props.tab || {}
+    return tab.type === terminalLocalType || (!tab.host && !tab.authType && tab.type !== 'ssh')
+  }
+
+  syncLocalFolderToTerminal = (dir) => {
+    if (!dir) return
+    const term = refs.get('term-' + this.props.tab.id)
+    if (!term?.cd) return
+    // 避免终端尚未就绪时连点刷屏提示
+    if (term.state?.loading || !term.attachAddon) return
+    try {
+      term.cd(dir)
+    } catch (e) {
+      console.debug('syncLocalFolderToTerminal', e)
+    }
+  }
+
   initLocalAll = () => {
     if (this.state.localPanelOpen === false && this.shouldRenderRemote()) {
       return
@@ -641,13 +842,13 @@ export default class Sftp extends Component {
   }
 
   initRemoteAll = async () => {
-    if (!this.shouldRenderRemote()) {
+    if (!this.shouldRenderRemote() || this.isSessionPortDead()) {
       return
     }
-    await Promise.all([
-      this.remoteList(),
-      this.remoteListOwner().catch(e => console.debug('remoteListOwner error:', e))
-    ])
+    // List first. Owner lookup opens extra exec channels and can sit in
+    // front of the SFTP channel when sshd MaxSessions is full.
+    await this.remoteList()
+    this.remoteListOwner().catch(e => console.debug('remoteListOwner error:', e))
   }
 
   modifier = (...args) => {
@@ -735,7 +936,7 @@ export default class Sftp extends Component {
 
   setViewMode = (type, mode) => {
     try {
-      window.localStorage.setItem(viewModeKey(type), mode)
+      setItem(viewModeKey(type), mode)
     } catch {
       // ignore
     }
@@ -751,7 +952,7 @@ export default class Sftp extends Component {
   setTreeDepth = (type, depth) => {
     const next = Math.min(5, Math.max(1, Number(depth) || 1))
     try {
-      window.localStorage.setItem(treeDepthKey(type), String(next))
+      setItem(treeDepthKey(type), String(next))
     } catch {
       // ignore
     }
@@ -803,7 +1004,7 @@ export default class Sftp extends Component {
     const key = `${type}PanelOpen`
     const next = !this.state[key]
     try {
-      window.localStorage.setItem(panelOpenKey(type), next ? '1' : '0')
+      setItem(panelOpenKey(type), next ? '1' : '0')
     } catch {
       // ignore
     }
@@ -825,7 +1026,8 @@ export default class Sftp extends Component {
 
   buildTree = (arr, type) => {
     const parent = this.renderParentItem(type)
-    const treeMap = new Map(arr.map(d => [d.id, d]))
+    const list = Array.isArray(arr) ? arr : []
+    const treeMap = new Map(list.filter(d => d?.id).map(d => [d.id, d]))
     if (parent) {
       treeMap.set(parent.id, parent)
     }
@@ -860,6 +1062,9 @@ export default class Sftp extends Component {
   sftpList = (sftp, remotePath) => {
     return sftp.list(remotePath)
       .then(arr => {
+        if (!Array.isArray(arr)) {
+          return []
+        }
         return arr.map(item => {
           const { type } = item
           return {
@@ -905,7 +1110,7 @@ export default class Sftp extends Component {
     if (type === typeMap.local) {
       return listLocalDirectory(dirPath)
     }
-    if (!this.sftp) {
+    if (this._sessionDead || this._openingSftp || !this.sftp) {
       return []
     }
     const remotes = await this.sftpList(this.sftp, dirPath)
@@ -930,6 +1135,9 @@ export default class Sftp extends Component {
   }
 
   fillHasChildren = async (type, files) => {
+    if (type !== typeMap.local && (this._sessionDead || !this.sftp)) {
+      return
+    }
     const dirs = (files || []).filter(f => f.isDirectory && !f.isParent && f.hasChildren == null)
     if (!dirs.length) {
       return
@@ -1149,6 +1357,9 @@ export default class Sftp extends Component {
     if (remaining <= 1 || !files?.length) {
       return acc
     }
+    if (type !== typeMap.local && (this._sessionDead || !this.sftp)) {
+      return acc
+    }
     const bag = acc || {
       cache: {},
       expanded: {}
@@ -1206,6 +1417,13 @@ export default class Sftp extends Component {
       }
       return returnList ? [] : undefined
     }
+    if (this.isSessionPortDead()) {
+      if (!returnList) {
+        this.setState({ remoteLoading: false, loadingSftp: false })
+      }
+      this._attachInFlight = false
+      return returnList ? [] : undefined
+    }
     const { tab, sessionOptions } = this.props
     const { username, startDirectory } = tab
     let remotePath
@@ -1223,9 +1441,48 @@ export default class Sftp extends Component {
     )
     let sftp = this.sftp
     try {
-      if (!this.sftp) {
-        sftp = await Client(this.terminalId, this.type, this.port)
+      if (!this.sftp && this._openingSftp) {
+        while (this._openingSftp) {
+          await wait(50)
+        }
+        sftp = this.sftp
         if (!sftp) {
+          this._attachInFlight = false
+          if (!returnList) {
+            this.setState({ remoteLoading: false })
+          }
+          return returnList ? [] : undefined
+        }
+      }
+      if (!this.sftp) {
+        this._openingSftp = true
+        this.tryAttachSession()
+        const sessionPort = await this.waitForSessionPort(8000)
+        if (!sessionPort || this.isSessionPortDead(sessionPort)) {
+          this._openingSftp = false
+          this._attachInFlight = false
+          this._sessionWaitTries = (this._sessionWaitTries || 0) + 1
+          if (
+            !this.isSessionPortDead() &&
+            !returnList &&
+            this._sessionWaitTries < 12
+          ) {
+            this.setState({ remoteLoading: true })
+            this.retryHandler = setTimeout(() => {
+              this.remoteList(returnList, remotePathReal, oldPath)
+            }, 800)
+            return returnList ? [] : undefined
+          }
+          if (!returnList) {
+            this.setState({ remoteLoading: false })
+          }
+          return returnList ? [] : undefined
+        }
+        this._sessionWaitTries = 0
+        sftp = await Client(this.terminalId || this.props.tab?.id, this.type, sessionPort)
+        if (!sftp) {
+          this._openingSftp = false
+          this._attachInFlight = false
           return
         }
         const config = deepCopy(
@@ -1242,6 +1499,7 @@ export default class Sftp extends Component {
           proxy: getProxy(tab, config),
           ...sessionOptions
         })
+        let scheduledRetry = false
         const r = await sftp.connect(opts)
           .catch(e => {
             if (
@@ -1255,6 +1513,7 @@ export default class Sftp extends Component {
                 sftpRetryInterval
               )
               this.retryCount++
+              scheduledRetry = true
             } else if (
               e &&
               /SSH connection not ready|Terminal session not found/i.test(e.message || '') &&
@@ -1265,6 +1524,7 @@ export default class Sftp extends Component {
                 () => this.initData(this.terminalId, this.port),
                 800
               )
+              scheduledRetry = true
             } else {
               throw e
             }
@@ -1275,12 +1535,23 @@ export default class Sftp extends Component {
           }
         })
         if (!r) {
+          this._openingSftp = false
+          this._attachInFlight = false
           sftp.destroy()
+          this.sftp = null
+          if (!scheduledRetry) {
+            this.setState({
+              remoteLoading: false,
+              loadingSftp: false
+            })
+          }
           return this.props.editTab(tab.id, {
             sftpCreated: false
           })
         } else {
           this.sftp = sftp
+          this._openingSftp = false
+          this._attachInFlight = false
         }
       }
 
@@ -1315,6 +1586,11 @@ export default class Sftp extends Component {
           ...this.state.remotePathHistory
         ]).slice(0, maxSftpHistory)
       }
+      this._remoteListRetried = false
+      this._sessionWaitTries = 0
+      this._attachingPort = null
+      this._openingSftp = false
+      this._attachInFlight = false
       this.setState(update, () => {
         if (this.type !== 'ftp' && remote.some(item => item.isSymbol)) {
           this.updateRemoteList(remote, remotePath, sftp)
@@ -1326,6 +1602,8 @@ export default class Sftp extends Component {
         })
       })
     } catch (e) {
+      this._openingSftp = false
+      this._attachInFlight = false
       const update = {
         remoteLoading: false,
         remote: oldRemote,
@@ -1336,6 +1614,37 @@ export default class Sftp extends Component {
         update.remotePathTemp = oldPath
       }
       this.setState(update)
+      const errMsg = e?.message || String(e || '')
+      const deadPort = /websocket connect failed|session port dead|sftp websocket unavailable/i.test(errMsg)
+      if (deadPort) {
+        this.markSessionDead(this.port)
+        if (this.sftp) {
+          try { this.sftp.destroy() } catch (err) {}
+          this.sftp = null
+        }
+        if (!this._deadErrorLogged) {
+          this._deadErrorLogged = true
+          console.warn(errMsg)
+        }
+        if (!returnList) {
+          this.reloadTabForDeadSession()
+        }
+        return
+      }
+      if (returnList) {
+        return []
+      }
+      if (!this._remoteListRetried) {
+        this._remoteListRetried = true
+        if (this.sftp) {
+          this.sftp.destroy()
+          this.sftp = null
+        }
+        this.retryHandler = setTimeout(() => {
+          this.remoteList(returnList, remotePathReal, oldPath)
+        }, 400)
+        return
+      }
       this.onError(e)
     }
   }
@@ -1457,6 +1766,10 @@ export default class Sftp extends Component {
     if (!this.shouldRenderRemote()) {
       return
     }
+    this._sessionDead = false
+    this._deadPort = null
+    this._deadErrorLogged = false
+    this._sessionPortReloadTried = false
     if (this.sftp) {
       this.sftp.destroy()
       this.sftp = null
@@ -1598,6 +1911,7 @@ export default class Sftp extends Component {
         'toggleTreeNode',
         'refreshTreeNode',
         'refreshFolder',
+        'listDirFiles',
         'goToPath'
       ]),
       ...pick(this.state, [
@@ -1825,6 +2139,7 @@ export default class Sftp extends Component {
 
   renderViewModeBar (type) {
     const viewMode = this.state[`${type}ViewMode`]
+    const followOn = !!this.props.sftpPathFollowSsh
     return (
       <div className='sftp-view-bar'>
         <span
@@ -1841,6 +2156,20 @@ export default class Sftp extends Component {
           <ApartmentOutlined />
           <span>树形</span>
         </span>
+        {
+          this.props.toggleSftpPathFollow
+            ? (
+              <span
+                className={classnames('sftp-panel-toggle', { open: followOn })}
+                title={followOn ? '已开启：终端 cd 后跳到该目录' : '关闭：终端 cd 不改变当前目录'}
+                onClick={this.props.toggleSftpPathFollow}
+              >
+                <PaperClipOutlined />
+                <span>跟随目录</span>
+              </span>
+              )
+            : null
+        }
       </div>
     )
   }
@@ -1988,14 +2317,14 @@ export default class Sftp extends Component {
     const next = layout === 'horizontal' ? 'horizontal' : 'vertical'
     this.setState({ filePanelLayout: next })
     try {
-      localStorage.setItem('electerm-file-panel-layout', next)
+      setItem('electerm-file-panel-layout', next)
     } catch (err) {
       // ignore
     }
   }
   readFilePanelRatio () {
     try {
-      const n = Number(localStorage.getItem('electerm-file-panel-ratio'))
+      const n = Number(getItem('electerm-file-panel-ratio'))
       if (n >= 0.15 && n <= 0.85) {
         return n
       }
@@ -2022,7 +2351,7 @@ export default class Sftp extends Component {
       window.removeEventListener('mousemove', move)
       window.removeEventListener('mouseup', up)
       try {
-        localStorage.setItem('electerm-file-panel-ratio', String(this.state.filePanelRatio))
+        setItem('electerm-file-panel-ratio', String(this.state.filePanelRatio))
       } catch (err) {
         // ignore
       }

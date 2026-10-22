@@ -84,7 +84,8 @@ export default function renderAuth (props) {
         {...formItemLayout}
         label={e('password')}
         name={formItemName}
-        hasFeedback
+        // No hasFeedback: AutoComplete + Input.Password would each render
+        // the success icon after validate (e.g. 测试连接), showing two checks.
         rules={[{
           max: 1024, message: '1024 chars max'
         }]}

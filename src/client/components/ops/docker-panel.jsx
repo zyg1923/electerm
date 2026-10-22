@@ -3,6 +3,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useOpsState } from './ops-form-state'
 import {
   Button,
   Input,
@@ -40,8 +41,8 @@ export default function DockerPanel () {
   const { tabs, selectedTabIds, listProps } = useOpsTabSelect()
   const [rows, setRows] = useState([])
   const [loading, setLoading] = useState(false)
-  const [filter, setFilter] = useState('')
-  const [statusFilter, setStatusFilter] = useState('all')
+  const [filter, setFilter] = useOpsState('docker.filter', '')
+  const [statusFilter, setStatusFilter] = useOpsState('docker.statusFilter', 'all')
   const [selected, setSelected] = useState([])
   const [logTabs, setLogTabs] = useState([])
   const [activeLog, setActiveLog] = useState('')
@@ -51,12 +52,13 @@ export default function DockerPanel () {
   const [images, setImages] = useState([])
   const [compose, setCompose] = useState([])
   const [diag, setDiag] = useState([])
-  const [pubName, setPubName] = useState('')
-  const [pubImage, setPubImage] = useState('')
-  const [pubPort, setPubPort] = useState('')
+  const [pubName, setPubName] = useOpsState('docker.pubName', '')
+  const [pubImage, setPubImage] = useOpsState('docker.pubImage', '')
+  const [pubPort, setPubPort] = useOpsState('docker.pubPort', '')
   const [lastPrev, setLastPrev] = useState({})
-  const [composeDir, setComposeDir] = useState('.')
-  const [editPath, setEditPath] = useState('/etc/nginx/nginx.conf')
+  const [composeDir, setComposeDir] = useOpsState('docker.composeDir', '.')
+  const [editPath, setEditPath] = useOpsState('docker.editPath', '/etc/nginx/nginx.conf')
+  const [dockerTab, setDockerTab] = useOpsState('docker.tab', 'ps')
 
   const timers = useRef({})
   const busy = useRef({})
@@ -458,7 +460,12 @@ export default function DockerPanel () {
         loading={loading}
         columns={columns}
         dataSource={flat}
-        pagination={{ pageSize: 12 }}
+        pagination={{
+          pageSize: 10,
+          showSizeChanger: true,
+          pageSizeOptions: ['10', '20', '30', '50', '100'],
+          showTotal: t => `共 ${t} 条`
+        }}
         locale={{ emptyText: loading ? '加载中…' : '暂无容器，请勾选 SSH 机器后刷新' }}
         rowSelection={{
           selectedRowKeys: selected,
@@ -583,6 +590,8 @@ export default function DockerPanel () {
         )}
       </Modal>
       <Tabs
+        activeKey={dockerTab}
+        onChange={setDockerTab}
         items={[
           { key: 'ps', label: '容器', children: containersPane },
           {

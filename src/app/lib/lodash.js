@@ -23,20 +23,33 @@ function debounce (func, wait, immediate) {
 
 /**
  * Creates a throttled function that only invokes func at most once per every wait milliseconds.
+ * Always invokes with the *latest* args (important for transfer progress / thread stats).
  */
 function throttle (func, wait, options = {}) {
-  let timeout
+  let timeout = null
   let previous = 0
+  let lastArgs = null
+  let lastThis = null
 
-  const later = function () {
-    previous = options.leading === false ? 0 : Date.now()
+  const invoke = () => {
+    previous = Date.now()
     timeout = null
-    func.apply(this, arguments)
+    const args = lastArgs
+    const ctx = lastThis
+    lastArgs = null
+    lastThis = null
+    if (args) {
+      func.apply(ctx, args)
+    }
   }
 
-  return function throttled (...args) {
+  function throttled (...args) {
+    lastArgs = args
+    lastThis = this
     const now = Date.now()
-    if (!previous && options.leading === false) previous = now
+    if (!previous && options.leading === false) {
+      previous = now
+    }
     const remaining = wait - (now - previous)
 
     if (remaining <= 0 || remaining > wait) {
@@ -44,12 +57,33 @@ function throttle (func, wait, options = {}) {
         clearTimeout(timeout)
         timeout = null
       }
-      previous = now
-      func.apply(this, args)
+      invoke()
     } else if (!timeout && options.trailing !== false) {
-      timeout = setTimeout(() => later.apply(this, args), remaining)
+      timeout = setTimeout(invoke, remaining)
     }
   }
+
+  throttled.flush = () => {
+    if (timeout) {
+      clearTimeout(timeout)
+      timeout = null
+    }
+    if (lastArgs) {
+      invoke()
+    }
+  }
+
+  throttled.cancel = () => {
+    if (timeout) {
+      clearTimeout(timeout)
+      timeout = null
+    }
+    lastArgs = null
+    lastThis = null
+    previous = 0
+  }
+
+  return throttled
 }
 
 /**

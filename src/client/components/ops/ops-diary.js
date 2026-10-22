@@ -4,20 +4,378 @@
 
 import uid from '../../common/uid'
 import { enrichDateMeta, toDateKey } from './ops-diary-calendar'
+import { getItem, setItem } from '../../common/safe-local-storage'
+
+export function clampDiaryHours (v, fallback = 0) {
+  const n = Number(v)
+  if (!Number.isFinite(n) || n < 0) return fallback
+  return Math.round(n * 100) / 100
+}
 
 export function createDiaryEntry (partial = {}) {
   const now = Date.now()
   const date = partial.date || toDateKey(new Date())
+  const leave = !!partial.leave
+  const overtime = !!partial.overtime
+  const compLeave = !!partial.compLeave
+  // 旧数据无此字段 → 默认不出差
+  const businessTrip = !!partial.businessTrip
+  let leaveHours = clampDiaryHours(partial.leaveHours, 0)
+  if (leave && leaveHours <= 0) {
+    leaveHours = 8
+  }
+  let compLeaveHours = clampDiaryHours(partial.compLeaveHours, 0)
+  if (compLeave && compLeaveHours <= 0) {
+    compLeaveHours = 4
+  }
+  const dutyType = String(partial.dutyType || (
+    leave ? '1' : (compLeave ? '2' : (businessTrip ? '3' : '4'))
+  ))
+  const workType = String(partial.workType || '1')
+  const manHour = clampDiaryHours(
+    partial.manHour != null ? partial.manHour : 8,
+    8
+  )
+  const remoteDailyId = partial.remoteDailyId != null && String(partial.remoteDailyId) !== '-1'
+    ? String(partial.remoteDailyId)
+    : ''
+  let transferred = false
+  if (partial.transferred === true) transferred = true
+  else if (partial.transferred === false) transferred = false
+  else if (remoteDailyId) transferred = true
   return {
     id: partial.id || uid(),
     date,
     title: String(partial.title || ''),
     content: String(partial.content || ''),
-    overtime: !!partial.overtime,
-    overtimeHours: Number(partial.overtimeHours) || 0,
+    overtime,
+    overtimeHours: overtime ? clampDiaryHours(partial.overtimeHours, 0) : 0,
+    leave,
+    leaveHours: leave ? leaveHours : 0,
+    /** workbench leave-apply type: 事假/病假/小时假… */
+    leaveType: String(partial.leaveType || (leave ? '事假' : '')),
+    // 调休：可与加班/请假并存（如上午调休、下午上班、晚上加班）
+    compLeave,
+    compLeaveHours: compLeave ? compLeaveHours : 0,
+    /** 是否出差（旧数据缺省为 false） */
+    businessTrip,
+    projectId: String(partial.projectId || ''),
+    projectName: String(partial.projectName || ''),
+    dutyType,
+    workType,
+    remarks: String(partial.remarks || ''),
+    tomorrowPlan: String(partial.tomorrowPlan || ''),
+    manHour,
+    // workbench snowflake id after transfer; empty until synced
+    remoteDailyId,
+    transferred,
+    transferredAt: transferred
+      ? (Number(partial.transferredAt) || now)
+      : (Number(partial.transferredAt) || 0),
+    /** last time we queried workbench lists for this row */
+    syncCheckedAt: Number(partial.syncCheckedAt) || 0,
+    /** workbench workflow ids (加班审批 / 请假申请) */
+    overtimeProcessId: String(partial.overtimeProcessId || ''),
+    leaveProcessId: String(partial.leaveProcessId || ''),
+    overtimeApplyStatus: String(partial.overtimeApplyStatus || ''),
+    leaveApplyStatus: String(partial.leaveApplyStatus || ''),
     createdAt: partial.createdAt || now,
     updatedAt: partial.updatedAt || now
   }
+}
+
+/** Real content worth syncing (excludes period-end stubs). */
+export function hasDiaryUploadableContent (entry) {
+  const c = String(entry?.content || '').trim()
+  return !!(c && c !== '（待补充）' && entry?.projectId)
+}
+
+/**
+ * Infer 调休 / 补齐请假小时 / 休息日加班 from free text (old logs).
+ */
+export function parseDiaryFlagsFromText (text = '') {
+  const s = String(text || '')
+  let compLeave = /调休/.test(s)
+  let compLeaveHours = 0
+  const reComp = /调休\s*([\d.]+)\s*h?/gi
+  let m
+  while ((m = reComp.exec(s))) {
+    compLeaveHours += Number(m[1]) || 0
+  }
+  if (compLeave && compLeaveHours <= 0) {
+    if (/全天调休|调休\s*(一天|整天|全天)/.test(s)) {
+      compLeaveHours = 8
+    } else if (/上午调休|调休上午|下午调休|调休下午|半天调休/.test(s)) {
+      compLeaveHours = 4
+    } else {
+      compLeaveHours = 4
+    }
+  }
+  // 请假与调休可并存（正文里都写了就都认）
+  const leave = /请假/.test(s)
+  let leaveHours = 0
+  const reLeave = /请假\s*([\d.]+)\s*h?/gi
+  while ((m = reLeave.exec(s))) {
+    leaveHours += Number(m[1]) || 0
+  }
+  if (/请假\s*(一天|整天|全天)/.test(s) && leaveHours <= 0) {
+    leaveHours = 8
+  }
+  if (/上午请假|请假上午|下午请假|请假下午|半天请假/.test(s) && leaveHours <= 0) {
+    leaveHours = 4
+  }
+  if (leave && leaveHours <= 0) {
+    leaveHours = 8
+  }
+  let overtime = /加班/.test(s)
+  let overtimeHours = 0
+  const reOt = /加班\s*([\d.]+(?:\s*\+\s*[\d.]+)*)\s*h?/gi
+  while ((m = reOt.exec(s))) {
+    overtimeHours += String(m[1]).split(/\s*\+\s*/).reduce((a, b) => a + (Number(b) || 0), 0)
+  }
+  const reTail = /\+\s*([\d.]+)\s*h?\s*加班/gi
+  while ((m = reTail.exec(s))) {
+    overtimeHours += Number(m[1]) || 0
+    overtime = true
+  }
+  return {
+    compLeave: compLeave || compLeaveHours > 0,
+    compLeaveHours: Math.max(0, Math.round(compLeaveHours * 100) / 100),
+    leave: leave || leaveHours > 0,
+    leaveHours: Math.max(0, Math.round(leaveHours * 100) / 100),
+    overtime: overtime || overtimeHours > 0,
+    overtimeHours: Math.max(0, Math.round(overtimeHours * 100) / 100)
+  }
+}
+
+/**
+ * Normalize one entry for new fields (调休 / 请假小时 / 休息日加班标记).
+ * Does not invent overtime on rest days unless text/flags already say so.
+ */
+export function migrateDiaryEntry (entry) {
+  if (!entry || !entry.date) return entry
+  const text = `${entry.title || ''}\n${entry.content || ''}`
+  const inferred = parseDiaryFlagsFromText(text)
+  const meta = enrichDateMeta(entry.date)
+
+  let leave = !!entry.leave
+  let leaveHours = clampDiaryHours(entry.leaveHours, 0)
+  let overtime = !!entry.overtime
+  let overtimeHours = clampDiaryHours(entry.overtimeHours, 0)
+  let compLeave = !!entry.compLeave
+  let compLeaveHours = clampDiaryHours(entry.compLeaveHours, 0)
+
+  // 旧数据：正文写了调休但没有字段
+  if (!compLeave && inferred.compLeave) {
+    compLeave = true
+    compLeaveHours = inferred.compLeaveHours || 4
+  }
+  if (compLeave && compLeaveHours <= 0) {
+    compLeaveHours = 4
+  }
+
+  // 旧数据：正文写了请假但未勾选；时长为 0 → 补默认（半天 4 / 全天 8）
+  if (!leave && inferred.leave) {
+    leave = true
+  }
+  if (leave && leaveHours <= 0) {
+    leaveHours = inferred.leaveHours > 0 ? inferred.leaveHours : 8
+  }
+
+  // 旧数据：休息日正文有加班但未勾选
+  if (!overtime && inferred.overtime && meta.isRest) {
+    overtime = true
+    overtimeHours = inferred.overtimeHours
+  }
+  // 法定假默认加班标记（时长仍可为空，表示仅标记）
+  if (!overtime && meta.restKind === 'holiday' && /加班/.test(text)) {
+    overtime = true
+    overtimeHours = inferred.overtimeHours || overtimeHours
+  }
+  if (!overtime) overtimeHours = 0
+  if (!leave) leaveHours = 0
+  if (!compLeave) compLeaveHours = 0
+  // 旧数据无 businessTrip 字段 → 默认不出差（不从 dutyType=3 推断）
+  const businessTrip = !!entry.businessTrip
+
+  return {
+    ...entry,
+    leave,
+    leaveHours,
+    overtime,
+    overtimeHours,
+    compLeave,
+    compLeaveHours,
+    businessTrip
+  }
+}
+
+/**
+ * 取「上一天」是否出差：有日记则看显式 businessTrip；无日记 / 旧数据 → false
+ */
+export function getPrevDayBusinessTrip (dateKey, entries = listDiaryEntries()) {
+  const m = String(dateKey || '').match(/^(\d{4})-(\d{2})-(\d{2})$/)
+  if (!m) return false
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
+  d.setDate(d.getDate() - 1)
+  const prev = toDateKey(d)
+  return (entries || []).some(e => e && e.date === prev && !!e.businessTrip)
+}
+
+const DIARY_MIGRATE_LS = 'ops-diary-migrate-v3-comp-leave'
+const DIARY_TRANSFER_MIGRATE_LS = 'ops-diary-migrate-v4-transferred'
+
+/** One-shot refresh of old diary rows after schema change. */
+export function migrateDiaryEntriesIfNeeded () {
+  const store = window.store
+  if (!store) return { changed: 0, skipped: true }
+  try {
+    if (getItem(DIARY_MIGRATE_LS) === '1') {
+      // still run transfer-flag migration for existing installs
+      return migrateDiaryTransferFlagsIfNeeded()
+    }
+  } catch (e) {}
+
+  const list = listDiaryEntries()
+  let changed = 0
+  const normalized = list.map((e) => {
+    const m = migrateDiaryEntry(e)
+    const out = createDiaryEntry({
+      ...m,
+      id: e.id,
+      createdAt: e.createdAt,
+      updatedAt: e.updatedAt,
+      // historical rows default to already transferred
+      transferred: e.transferred === false ? false : true,
+      remoteDailyId: e.remoteDailyId || '',
+      transferredAt: e.transferredAt || e.updatedAt || e.createdAt || Date.now()
+    })
+    if (
+      !!out.compLeave !== !!e.compLeave ||
+      Number(out.compLeaveHours || 0) !== Number(e.compLeaveHours || 0) ||
+      !!out.leave !== !!e.leave ||
+      Number(out.leaveHours || 0) !== Number(e.leaveHours || 0) ||
+      !!out.overtime !== !!e.overtime ||
+      Number(out.overtimeHours || 0) !== Number(e.overtimeHours || 0) ||
+      e.compLeave === undefined
+    ) {
+      changed++
+    }
+    return out
+  })
+  store.opsDiaryEntries = normalized
+  try {
+    setItem(DIARY_MIGRATE_LS, '1')
+    setItem(DIARY_TRANSFER_MIGRATE_LS, '1')
+  } catch (e2) {}
+  return { changed, total: normalized.length }
+}
+
+/**
+ * Existing local history defaults to transferred=true so only new logs need sync.
+ */
+export function migrateDiaryTransferFlagsIfNeeded () {
+  const store = window.store
+  if (!store) return { changed: 0, skipped: true }
+  try {
+    if (getItem(DIARY_TRANSFER_MIGRATE_LS) === '1') {
+      return { changed: 0, skipped: true }
+    }
+  } catch (e) {}
+  const list = listDiaryEntries()
+  let changed = 0
+  const next = list.map((e) => {
+    if (e.transferred === true || e.transferred === false) {
+      return e
+    }
+    changed++
+    return {
+      ...e,
+      transferred: true,
+      remoteDailyId: e.remoteDailyId || '',
+      transferredAt: e.transferredAt || e.updatedAt || e.createdAt || Date.now()
+    }
+  })
+  if (changed) store.opsDiaryEntries = next
+  try {
+    setItem(DIARY_TRANSFER_MIGRATE_LS, '1')
+  } catch (e2) {}
+  return { changed, total: next.length }
+}
+
+/** Mark entry synced with workbench remote id. */
+export function markDiaryTransferred (entry, remoteDailyId) {
+  if (!entry) return entry
+  const id = remoteDailyId != null && String(remoteDailyId) !== '-1'
+    ? String(remoteDailyId)
+    : (entry.remoteDailyId || '')
+  return saveDiaryEntry(createDiaryEntry({
+    ...entry,
+    id: entry.id,
+    remoteDailyId: id,
+    transferred: true,
+    transferredAt: Date.now(),
+    syncCheckedAt: Date.now(),
+    createdAt: entry.createdAt,
+    updatedAt: entry.updatedAt
+  }))
+}
+
+/** After listen: still not on workbench → 未同步. */
+export function markDiaryUnsynced (entry) {
+  if (!entry) return entry
+  return saveDiaryEntry(createDiaryEntry({
+    ...entry,
+    id: entry.id,
+    transferred: false,
+    transferredAt: 0,
+    syncCheckedAt: Date.now(),
+    createdAt: entry.createdAt,
+    updatedAt: entry.updatedAt
+  }))
+}
+
+/**
+ * Create local stub diaries for missing workdays (period-end one-click).
+ * @returns {object[]} created entries
+ */
+export function fillMissingDiaryEntries (missingKeys = [], project = {}) {
+  const projectId = String(project.projectId || '')
+  const projectName = String(project.projectName || '')
+  const created = []
+  for (const date of missingKeys) {
+    if (!date || entriesForDate(date).length) continue
+    const entry = createDiaryEntry({
+      date,
+      title: '',
+      content: '（待补充）',
+      projectId,
+      projectName,
+      transferred: false
+    })
+    saveDiaryEntry(entry)
+    created.push(entry)
+  }
+  return created
+}
+
+/**
+ * Local diaries in range that still need workbench sync.
+ * Includes rest-day rows (e.g. weekend overtime) — do not filter by workday.
+ */
+export function listUntransferredDiaryEntries (fromKey, toKey) {
+  return filterDiaryEntries(listDiaryEntries(), { from: fromKey, to: toKey })
+    .filter(e => !e.transferred)
+}
+
+/**
+ * Written diaries not yet synced (has real content). Rest days included.
+ */
+export function listUnsyncedWrittenEntries (fromKey, toKey) {
+  const scoped = fromKey && toKey
+    ? filterDiaryEntries(listDiaryEntries(), { from: fromKey, to: toKey })
+    : listDiaryEntries()
+  return scoped.filter(e => !e.transferred && hasDiaryUploadableContent(e))
 }
 
 export function listDiaryEntries () {

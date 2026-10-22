@@ -1,3 +1,73 @@
+.ops-picker-with-ym
+  .ops-picker-ym-bar
+    display flex
+    gap 6px
+    padding 8px 12px 0
+    align-items center
+
+.ops-center-modal,
+.ops-center-standalone,
+.ops-standalone-root,
+.ops-panel,
+.ops-diary-panel
+  -webkit-user-select none
+  user-select none
+  input,
+  textarea,
+  select,
+  [contenteditable="true"],
+  .ant-input,
+  .ant-input-affix-wrapper,
+  .ant-input-number-input,
+  .ant-select-selection-search-input,
+  .ant-mentions,
+  .ant-picker-input input,
+  .allow-select,
+  .ops-preview-pre,
+  .ops-live-out
+    -webkit-user-select text
+    user-select text
+
+.ops-standalone-root
+  position fixed
+  inset 0
+  overflow hidden
+  background var(--main)
+
+.ops-center-standalone
+  position fixed
+  inset 0
+  display flex
+  flex-direction column
+  background var(--main)
+  color var(--text)
+  .ops-center-standalone-header
+    display flex
+    align-items center
+    justify-content space-between
+    height 40px
+    padding 0 12px
+    border-bottom 1px solid var(--main-darker)
+    flex-shrink 0
+  .ops-center-standalone-title
+    font-weight 600
+    display flex
+    align-items baseline
+    gap 10px
+  .ops-center-standalone-hint
+    font-size 12px
+    font-weight 400
+    opacity 0.55
+  .ops-center-standalone-actions
+    display flex
+    align-items center
+    gap 4px
+  .ops-center-standalone-body
+    flex 1
+    min-height 0
+    overflow auto
+    padding 0 12px 12px
+
 .ops-center-modal
   .float-window-body
     padding 0 12px 12px
@@ -62,11 +132,14 @@
     overflow hidden
     pointer-events none
     white-space pre-wrap
+    overflow-wrap break-word
     word-break break-word
     box-sizing border-box
-    font-family ui-monospace, SFMono-Regular, Menlo, Consolas, monospace
+    // font-family set inline to match textarea (Maple Mono) — mismatch shifts marks
     font-size 13px
     line-height 1.5715
+    letter-spacing normal
+    tab-size 4
     padding 4px 11px
     color transparent
     border 1px solid transparent
@@ -80,9 +153,13 @@
     position relative
     z-index 2
     background transparent
-    font-family ui-monospace, SFMono-Regular, Menlo, Consolas, monospace
     font-size 13px
     line-height 1.5715
+    letter-spacing normal
+    tab-size 4
+    white-space pre-wrap
+    overflow-wrap break-word
+    word-break break-word
     &:hover
       background transparent
     &:focus
@@ -211,17 +288,34 @@
   font-size 12px
 
 .ops-diary-panel
+  .ops-diary-checkin-toolbar
+    flex-wrap nowrap !important
+    white-space nowrap
+    flex-shrink 0
   .ops-diary-layout
     display flex
-    gap 16px
-    align-items flex-start
-    flex-wrap wrap
+    gap 0
+    align-items stretch
+    flex-wrap nowrap
+    min-width 0
   .ops-diary-cal
-    flex 0 0 320px
-    max-width 100%
+    flex 0 0 auto
+    max-width calc(100% - 20px)
+    min-width 280px
+  .ops-diary-split
+    flex 0 0 6px
+    margin 0 6px
+    cursor col-resize
+    position relative
+    align-self stretch
+    border-radius 3px
+    background rgba(127, 127, 127, 0.18)
+    &:hover,
+    &:active
+      background rgba(22, 119, 255, 0.45)
   .ops-diary-side
     flex 1
-    min-width 260px
+    min-width 200px
     max-height 420px
     overflow auto
   .ops-diary-meta
@@ -253,16 +347,6 @@
   .ops-diary-card-foot
     opacity 0.65
     margin-top 6px
-  .ops-diary-cell
-    position relative
-    min-height 18px
-  .ops-diary-cell-rest
-    font-size 10px
-    line-height 1
-    opacity 0.55
-    &.is-rest
-      color #cf1322
-      opacity 0.9
   .ops-diary-dot
     position absolute
     right 0
@@ -285,9 +369,12 @@
     gap 6px
   .ops-diary-cal-header-date
     display flex
-    align-items baseline
-    gap 8px
+    align-items center
+    flex-wrap wrap
+    gap 6px
     min-width 0
+    .ant-select
+      flex 0 0 auto
   .ops-diary-cal-header-ym
     font-size 15px
     font-weight 600
@@ -300,45 +387,208 @@
     display flex
     gap 4px
   .ops-diary-calendar
-    .ant-picker-calendar-date-content
+    width 100%
+    .ant-picker-panel
+      width 100%
+    .ant-picker-content
+      width 100%
+      table-layout fixed
+    .ant-picker-content th,
+    .ant-picker-content td
+      width 14.28%
+    .ant-picker-cell
       overflow hidden
-    .ant-picker-cell-inner
-      min-height 62px
+      vertical-align top
+    .ant-picker-cell-inner,
+    .ant-picker-calendar-date
+      width 100%
+      min-width 0
+      min-height 76px
+      max-height 96px
       display flex
       flex-direction column
+      box-sizing border-box
+      overflow hidden
     .ant-picker-calendar-date-value
+      position relative
+      z-index 1
       line-height 18px
       padding 0 4px
       font-weight 500
+      flex 0 0 auto
+    .ant-picker-calendar-date-content
+      flex 1 1 auto
+      height auto !important
+      max-height 62px
+      min-width 0
+      width 100%
+      overflow hidden
   .ops-diary-cell
-    min-height 34px
+    position relative
+    min-height 0
+    max-height 62px
     display flex
     flex-direction column
-    gap 2px
+    gap 1px
     overflow hidden
+    min-width 0
+    width 100%
+    padding 2px
+    border-radius 4px
+    box-sizing border-box
+    // 内层不再画框，选中框画在外层日期格上（随 selectedDate 移动）
+    &.is-selected
+      background transparent
+      box-shadow none
+  .ops-diary-calendar
+    .ant-picker-calendar-date
+      border 1.5px solid transparent
+      border-radius 6px
+      transition border-color 0.15s ease, background-color 0.15s ease
+      box-sizing border-box
+    // 关掉 ant 自带选中/今天铺底
+    .ant-picker-cell-selected,
+    .ant-picker-cell-selected:hover,
+    .ant-picker-cell-in-view.ant-picker-cell-selected,
+    .ant-picker-cell-in-view.ant-picker-cell-selected:hover,
+    .ant-picker-cell-today
+      .ant-picker-calendar-date,
+      .ant-picker-cell-inner
+        background transparent !important
+        box-shadow none !important
+        outline none !important
+    .ant-picker-cell-selected .ant-picker-calendar-date-value,
+    .ant-picker-cell-selected .ant-picker-calendar-date-content,
+    .ant-picker-cell-today .ant-picker-calendar-date-value
+      color inherit !important
+      background transparent !important
+      border none !important
+      box-shadow none !important
+    .ant-picker-cell:hover .ant-picker-calendar-date
+      background rgba(255, 255, 255, 0.04) !important
+    .ant-picker-calendar-date-content > *
+      box-shadow none !important
+      outline none !important
+    // 真实选中日：淡主题色底 + 描边，跟着 .is-selected 走
+    .ant-picker-cell:has(.ops-diary-cell.is-selected) .ant-picker-calendar-date
+      background rgba(22, 119, 255, 0.14) !important
+      border-color rgba(64, 150, 255, 0.8) !important
+      box-shadow none !important
   .ops-diary-cell-top
     display flex
     align-items center
-    gap 4px
+    gap 2px
     min-width 0
+    max-width 100%
+    overflow hidden
   .ops-diary-cell-rest
     font-size 10px
     line-height 1
-    opacity 0.55
+    opacity 0.45
     white-space nowrap
+    flex 0 0 auto
     &.is-rest
-      color #cf1322
-      opacity 0.9
+      color #e57373
+      opacity 0.75
+  .ops-diary-cell-term
+    font-size 10px
+    line-height 1.2
+    color #c9a227
+    background rgba(201, 162, 39, 0.14)
+    border-radius 3px
+    padding 0 3px
+    white-space nowrap
+    flex 0 0 auto
+    overflow visible
+    text-overflow clip
+    max-width none
+    width fit-content
+    align-self flex-start
   .ops-diary-cell-ot
     font-size 10px
     line-height 1
-    color #d46b08
-    background rgba(255, 122, 26, 0.12)
-    border-radius var(--radius-sm)
+    color #d4a017
+    background rgba(212, 160, 23, 0.12)
+    border-radius 3px
     padding 1px 3px
     white-space nowrap
+    flex 0 1 auto
+  .ops-diary-cell-miss
+    font-size 11px
+    font-weight 700
+    line-height 1.2
+    color #fff
+    background #e84749
+    border-radius 3px
+    padding 1px 4px
+    white-space nowrap
+    flex 0 0 auto
+    align-self flex-start
+    letter-spacing 0.5px
+    box-shadow 0 0 0 1px rgba(255, 255, 255, 0.12)
+  .ops-diary-cell-weekkind
+    font-size 10px
+    line-height 1
+    color #69b1ff
+    background rgba(22, 119, 255, 0.14)
+    border-radius 3px
+    padding 1px 3px
+    white-space nowrap
+    flex 0 0 auto
+  .ops-diary-cell.is-missing
+    background transparent
+    .ops-diary-cell-lunar
+      color #ff9c9c
+      opacity 0.9
+  // 缺报只改外层日期格描边/底色；选中+缺报时用红框（不再叠蓝框）
+  .ops-diary-calendar
+    .ant-picker-cell:has(.ops-diary-cell.is-missing) .ant-picker-calendar-date
+      background rgba(232, 71, 73, 0.14) !important
+      border-color rgba(232, 71, 73, 0.8) !important
+      box-shadow none !important
+    .ant-picker-cell:has(.ops-diary-cell.is-missing.is-selected) .ant-picker-calendar-date
+      background rgba(232, 71, 73, 0.22) !important
+      border-color #e84749 !important
+      box-shadow none !important
+  .ops-diary-cell-leave
+    font-size 10px
+    line-height 1
+    color #9a7fd1
+    background rgba(154, 127, 209, 0.12)
+    border-radius 3px
+    padding 1px 3px
+    white-space nowrap
+    flex 0 1 auto
+    overflow hidden
+    text-overflow ellipsis
+    max-width 36%
+  .ops-diary-cell-comp
+    font-size 10px
+    line-height 1
+    color #5b9bd5
+    background rgba(91, 155, 213, 0.12)
+    border-radius 3px
+    padding 1px 3px
+    white-space nowrap
+    flex 0 1 auto
+    overflow hidden
+    text-overflow ellipsis
+    max-width 36%
+  .ops-diary-card-leave
+  .ops-diary-card-comp
+    margin-left 6px
+  .ops-diary-cell-lunar
+    font-size 10px
+    line-height 1.2
+    opacity 0.55
+    white-space nowrap
+    overflow hidden
+    text-overflow ellipsis
+    max-width 100%
   .ops-diary-cell-body
     min-width 0
+    max-width 100%
+    overflow hidden
   .ops-diary-cell-summary
     font-size 11px
     line-height 1.35
@@ -347,6 +597,7 @@
     text-overflow ellipsis
     opacity 0.85
     color var(--text)
+    max-width 100%
   .ops-diary-cell-count
     margin-left auto
     font-size 10px
@@ -354,6 +605,7 @@
     color #cf1322
     font-weight 600
     white-space nowrap
+    flex 0 0 auto
   .ops-diary-meta-date
     margin-top 4px
     font-weight 600

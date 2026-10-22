@@ -40,6 +40,10 @@ contextBridge.exposeInMainWorld(
         args
       })
     },
+    /** Must be called synchronously inside dragstart for OS file drag-out */
+    startFileDrag: (filePaths) => {
+      ipcRenderer.send('ondragstart', filePaths)
+    },
     sendMcpResponse: (response) => {
       ipcRenderer.send('mcp-response', response)
     },

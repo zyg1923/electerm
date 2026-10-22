@@ -39,6 +39,7 @@ import { logMixin } from './mixins/term-log.jsx'
 import { touchMixin } from './mixins/term-touch.js'
 import { fileDropMixin } from './mixins/term-file-drop.js'
 import { suggestionsMixin } from './mixins/term-suggestions.js'
+import { lineNumbersMixin } from './mixins/term-line-numbers.js'
 
 const e = window.translate
 
@@ -55,7 +56,8 @@ const mixins = [
   logMixin,
   touchMixin,
   fileDropMixin,
-  suggestionsMixin
+  suggestionsMixin,
+  lineNumbersMixin
 ]
 
 class Term extends Component {
@@ -84,7 +86,9 @@ class Term extends Component {
       fontSizeChanged: false,
       // touch-only: the buffer snapshot shown by the select-text overlay
       selectTextVisible: false,
-      selectTextContent: ''
+      selectTextContent: '',
+      // 行显示：左侧 buffer 行号（第一行 index = 1）
+      showLineNumbers: !!(this.props.tab?.showLineNumbers || this.props.tab?.singleLineDisplay)
     }
     this.id = `term-${this.props.tab.id}`
     refs.add(this.id, this)
@@ -94,6 +98,7 @@ class Term extends Component {
   }
 
   domRef = createRef()
+  lineGutterRef = createRef()
 
   timers = {}
 
@@ -419,6 +424,10 @@ class Term extends Component {
         if (ev.key !== 'Escape') {
           return
         }
+        // 二级菜单已由全局 ESC 层处理
+        if (ev.defaultPrevented) {
+          return
+        }
         ev.preventDefault()
         ev.stopPropagation()
         this.setContextMenuOpen(false)
@@ -433,12 +442,14 @@ class Term extends Component {
     const { height, width, left, top, fullscreen } = this.props
     const { id } = this.props.tab
     const isActive = this.isActiveTerminal()
+    const showLineNumbers = !!this.state.showLineNumbers
     const cls = classnames(
       'term-wrap',
       'tw-' + id,
       {
         'terminal-not-active': !isActive,
-        'terminal-loading': loading
+        'terminal-loading': loading,
+        'with-line-numbers': showLineNumbers
       }
     )
     const prps1 = {
@@ -463,12 +474,13 @@ class Term extends Component {
     //   id: `${id}-file-sel`,
     //   className: 'hide'
     // }
+    const gutterW = showLineNumbers ? (this._lineGutterWidth || 40) : 0
     const prps3 = {
       id: this.getDomId(),
       ref: this.domRef,
       className: 'absolute term-wrap-2',
       style: {
-        left: 0,
+        left: gutterW,
         top: 0,
         right: 0,
         bottom: 0,
@@ -498,6 +510,17 @@ class Term extends Component {
         <div
           {...prps1}
         >
+          {
+            showLineNumbers
+              ? (
+                <div
+                  className='term-line-gutter'
+                  ref={this.lineGutterRef}
+                  aria-hidden='true'
+                />
+                )
+              : null
+          }
           <div
             {...prps3}
           />

@@ -36,7 +36,6 @@ export default memo(function TerminalErrorHandle ({
       title={errorMessage}
       type='error'
       showIcon
-      banner
       description={renderEditBookmarkButton()}
     />
   )

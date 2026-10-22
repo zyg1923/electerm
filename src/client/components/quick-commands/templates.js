@@ -1,5 +1,9 @@
 export default [
   'clipboard',
   'time',
-  'date'
+  'date',
+  'args',
+  'arg1',
+  'arg2',
+  'arg3'
 ]

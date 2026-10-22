@@ -15,6 +15,7 @@ import { formatBytes } from '../../common/byte-format'
 import ExtIcon from '../sftp/file-icon'
 import { listLocalDirectory } from '../sftp/file-read'
 import { execCmd } from '../terminal/terminal-apis'
+import { getItem, setItem } from '../../common/safe-local-storage'
 import '../sftp/sftp.styl'
 
 const e = window.translate
@@ -243,7 +244,7 @@ function PathBrowser ({ open, tabId, initial, onClose, onPick, multiple = false 
   const [selectedSet, setSelectedSet] = useState(() => new Set())
   const [sortKey, setSortKey] = useState('name')
   const [sortDir, setSortDir] = useState('asc')
-  const [view, setView] = useState(() => window.localStorage.getItem('electerm-path-picker-view') || 'list')
+  const [view, setView] = useState(() => getItem('electerm-path-picker-view') || 'list')
   const [expanded, setExpanded] = useState({})
   const [cache, setCache] = useState({})
   const [treeLoading, setTreeLoading] = useState({})
@@ -270,7 +271,7 @@ function PathBrowser ({ open, tabId, initial, onClose, onPick, multiple = false 
 
   function changeView (next) {
     setView(next)
-    window.localStorage.setItem('electerm-path-picker-view', next)
+    setItem('electerm-path-picker-view', next)
   }
 
   async function toggleExpand (dir) {

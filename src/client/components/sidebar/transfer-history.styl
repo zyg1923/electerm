@@ -3,7 +3,25 @@
   flex-direction column
   min-height 0
   height 100%
+  max-height 100%
   box-sizing border-box
+  overflow-x hidden
+  overflow-y auto
+  -webkit-user-select none
+  user-select none
+  // Visible scrollbar (settings panel hides scrollbars globally)
+  &::-webkit-scrollbar
+    width 10px
+    height 10px
+  &::-webkit-scrollbar-thumb
+    background-color var(--primary, #1677ff)
+    border-radius 5px
+  input,
+  textarea,
+  .ant-input,
+  .ant-input-number-input
+    -webkit-user-select text
+    user-select text
 
 .transfer-path-link
   color var(--colorPrimary, #1677ff)
@@ -21,7 +39,14 @@
   margin-left 2px
 
 .setting-wrap .transfer-history-body
-  padding-top 56px
+  position absolute
+  top 0
+  left 0
+  right 0
+  bottom 0
+  padding 56px 16px 16px
+  height auto
+  max-height none
 
 .transfer-history-toolbar
   display flex
@@ -34,19 +59,133 @@
   opacity 0.65
   font-size 12px
 
-.table-scroll-wrap
-  flex 1
-  min-height 120px
+.transfer-table-block
+  margin-bottom 16px
+  border 1px solid var(--main-darker, rgba(255, 255, 255, 0.08))
+  border-radius 6px
+  overflow hidden
+  background-color var(--main, #141414)
   width 100%
+  max-width 100%
+  flex-shrink 0
+
+.table-scroll-wrap
+  min-height 120px
+  max-height 420px
+  width 100%
+  max-width 100%
+  min-width 0
   overflow auto
+  &::-webkit-scrollbar
+    width 10px
+    height 10px
+  &::-webkit-scrollbar-thumb
+    background-color var(--primary, #1677ff)
+    border-radius 5px
+
+.transfer-table-scroll
+  margin-bottom 0
+  border none
+  border-radius 0
+
+.transfer-table-inner
+  .ant-table
+    background transparent
+  .ant-table-thead > tr > th,
+  .ant-table-tbody > tr > td
+    background-color var(--main, #141414)
+  .ant-table-tbody > tr.ant-table-row:hover > td,
+  .ant-table-tbody > tr > td.ant-table-cell-row-hover
+    background-color var(--main-light, rgba(255, 255, 255, 0.06)) !important
+  .ant-table-placeholder .ant-table-cell
+    background-color var(--main, #141414) !important
+  .ant-table-tbody > tr.ant-table-placeholder:hover > td
+    background-color var(--main, #141414) !important
 
 .transfer-history-pager
   flex-shrink 0
   display flex
   justify-content flex-end
-  padding 10px 0 0
+  padding 10px 12px
   border-top 1px solid var(--main-darker, rgba(255, 255, 255, 0.08))
-  margin-top 8px
+  background-color var(--main, #141414)
+  width 100%
+  box-sizing border-box
 
   .ant-pagination
     margin 0 !important
+
+.transfer-speed-cell
+  cursor context-menu
+  text-decoration underline dotted
+
+.transfer-col-resize
+  position absolute
+  top 0
+  right 0
+  width 6px
+  height 100%
+  cursor col-resize
+  user-select none
+  z-index 2
+  &:hover
+    background rgba(22, 119, 255, 0.35)
+
+body.transfer-col-resizing
+  cursor col-resize !important
+  user-select none !important
+  *
+    cursor col-resize !important
+
+.transfer-thread-speed-scroll
+  max-height 360px
+  overflow auto
+
+.transfer-thread-speed-table
+  width 100%
+  border-collapse collapse
+  font-size 12px
+  white-space nowrap
+  -webkit-user-select none
+  user-select none
+  th, td
+    text-align left
+    padding 6px 8px
+    border-bottom 1px solid rgba(127, 127, 127, 0.25)
+    -webkit-user-select none
+    user-select none
+  th
+    opacity 0.75
+    font-weight 600
+    position sticky
+    top 0
+    background var(--main, #1f1f1f)
+
+.transfer-thread-speed-modal
+  color inherit
+  -webkit-user-select none
+  user-select none
+
+.transfer-thread-speed-meta
+  -webkit-user-select none
+  user-select none
+
+.transfer-thread-progress
+  display inline-block
+  width 120px
+  min-width 120px
+  vertical-align middle
+  .ant-progress
+    margin-bottom 0
+    line-height 1
+
+.transfer-thread-done
+  margin-top 2px
+  max-width 220px
+  white-space normal
+  word-break break-all
+  opacity 0.8
+  font-size 11px
+  line-height 1.35
+  -webkit-user-select none
+  user-select none

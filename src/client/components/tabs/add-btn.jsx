@@ -10,6 +10,7 @@ import {
 import AddBtnMenu from './add-btn-menu'
 import classNames from 'classnames'
 import hasActiveInput from '../../common/has-active-input'
+import { refsStatic } from '../common/ref'
 import './add-btn.styl'
 
 const e = window.translate
@@ -37,7 +38,20 @@ export default class AddBtn extends Component {
     return this.portalContainer
   }
 
+  componentDidMount () {
+    const list = refsStatic.get('add-btns') || []
+    refsStatic.add('add-btns', list.concat(this))
+  }
+
+  closeMenu = () => {
+    if (this.state.open) {
+      this.setState({ open: false })
+    }
+  }
+
   componentWillUnmount () {
+    const list = (refsStatic.get('add-btns') || []).filter(inst => inst !== this)
+    refsStatic.add('add-btns', list)
     if (this.state.open) {
       document.removeEventListener('click', this.handleDocumentClick)
       document.removeEventListener('keydown', this.handleKeyDown)
@@ -50,9 +64,14 @@ export default class AddBtn extends Component {
   }
 
   handleKeyDown = (e) => {
-    if (e.key === 'Escape') {
-      this.setState({ open: false })
+    if (e.key !== 'Escape') {
+      return
     }
+    // 二级菜单由全局 ESC 层优先关闭
+    if (e.defaultPrevented) {
+      return
+    }
+    this.setState({ open: false })
   }
 
   componentDidUpdate (prevProps, prevState) {
@@ -108,6 +127,7 @@ export default class AddBtn extends Component {
       menuLeft,
       onMenuScroll: this.handleMenuScroll,
       onTabAdd: this.handleTabAdd,
+      onClose: this.closeMenu,
       batch: this.props.batch,
       addPanelWidth: this.props.addPanelWidth,
       setAddPanelWidth: window.store.setAddPanelWidth

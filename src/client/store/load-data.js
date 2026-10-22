@@ -14,6 +14,10 @@ import { initWsCommon } from '../common/fetch-from-server'
 import safeParse from '../common/parse-json-safe'
 import initWatch from './watch'
 import { parseQuickConnect } from '../common/parse-quick-connect'
+import { isStandaloneOpsWindow } from '../common/standalone-ops'
+import { normalizeBookmarkGroups } from './bookmark-group'
+import { getItem, setItem } from '../common/safe-local-storage'
+import { loadOpsUiConfigFromDisk } from '../components/ops/ops-ui-config'
 
 function getHost (argv, opts) {
   const arr = argv
@@ -225,16 +229,42 @@ export default (Store) => {
       await store.initApp()
       const ext = {}
       const all = dbNames.map(async name => {
-        const data = await fetchInitData(name)
-        return {
-          name,
-          data
+        try {
+          const data = await fetchInitData(name)
+          return {
+            name,
+            data
+          }
+        } catch (err) {
+          console.error('fetchInitData failed', name, err)
+          return {
+            name,
+            data: null,
+            error: err
+          }
         }
       })
       await Promise.all(all)
         .then(arr => {
-          for (const { name, data } of arr) {
-            const dt = JSON.parse(data || '[]')
+          for (const { name, data, error } of arr) {
+            // Keep init-state for this table if read failed — do not treat
+            // a thrown DB error as "empty" or the watcher will persist [].
+            if (error || data == null) {
+              continue
+            }
+            let dt
+            try {
+              dt = JSON.parse(data || '[]')
+            } catch (err) {
+              console.error('parse init data failed', name, err)
+              continue
+            }
+            if (!Array.isArray(dt)) {
+              dt = []
+            }
+            if (name === 'bookmarkGroups') {
+              dt = normalizeBookmarkGroups(dt)
+            }
             // seed the watcher snapshot with a *copy* - manate wraps the exact
             // array assigned into the store, so seeding with `dt` itself would
             // alias snapshot and store to one backing array; the watcher's
@@ -248,7 +278,7 @@ export default (Store) => {
             refsStatic.add('oldState-' + name, deepCopy(dt))
             if (name === 'bookmarks') {
               ext.bookmarksMap = new Map(
-                dt.map(d => [d.id, d])
+                dt.filter(d => d && d.id).map(d => [d.id, d])
               )
             }
             ext[name] = dt
@@ -257,6 +287,20 @@ export default (Store) => {
       ext.lastDataUpdateTime = await getData('lastDataUpdateTime') || 0
       ext.initLoadingData = false
       Object.assign(store, ext)
+      store.fixBookmarkGroups?.()
+      try {
+        loadOpsUiConfigFromDisk()
+      } catch (e) {}
+      const standaloneOps = isStandaloneOpsWindow()
+      // Standalone Ops window: no session bootstrap / full watchers — that used to
+      // open start sessions into a UI-less window and crash after a black screen.
+      if (standaloneOps) {
+        store.confirmLoad()
+        initWatch(store, { light: true })
+        store.ensureOpsDefaults?.().catch(() => {})
+        store.loadOpsData?.().catch(err => console.error('loadOpsData', err))
+        return
+      }
       store.loadFontList()
       store.fetchItermThemes()
       store.openInitSessions()
@@ -269,14 +313,14 @@ export default (Store) => {
           store.fixProfiles()
           store.fixBookmarkGroups()
           try {
-            if (!window.localStorage.getItem('electerm-cmd-hints-v1')) {
-              window.localStorage.setItem('electerm-cmd-hints-v1', '1')
+            if (!getItem('electerm-cmd-hints-v1')) {
+              setItem('electerm-cmd-hints-v1', '1')
               store.updateConfig({
                 showCmdSuggestions: true
               })
             }
-            if (!window.localStorage.getItem('electerm-sidebar-th-v1')) {
-              window.localStorage.setItem('electerm-sidebar-th-v1', '1')
+            if (!getItem('electerm-sidebar-th-v1')) {
+              setItem('electerm-sidebar-th-v1', '1')
               const icons = Array.isArray(store.config.leftSideBarIcons)
                 ? [...store.config.leftSideBarIcons]
                 : []
@@ -292,8 +336,8 @@ export default (Store) => {
                 })
               }
             }
-            if (!window.localStorage.getItem('electerm-sidebar-ops-v1')) {
-              window.localStorage.setItem('electerm-sidebar-ops-v1', '1')
+            if (!getItem('electerm-sidebar-ops-v1')) {
+              setItem('electerm-sidebar-ops-v1', '1')
               const icons = Array.isArray(store.config.leftSideBarIcons)
                 ? [...store.config.leftSideBarIcons]
                 : []

@@ -24,6 +24,7 @@ export default function AddBtnMenu ({
   menuLeft,
   onMenuScroll,
   onTabAdd,
+  onClose,
   batch,
   addPanelWidth,
   setAddPanelWidth
@@ -35,7 +36,10 @@ export default function AddBtnMenu ({
     ? (
       <div
         className={cls}
-        onClick={onTabAdd}
+        onClick={() => {
+          onTabAdd()
+          onClose?.()
+        }}
       >
         <RightSquareFilled /> {e('newTab')}
       </div>
@@ -99,7 +103,10 @@ export default function AddBtnMenu ({
       <div className='add-menu-header'>
         <div
           className={cls}
-          onClick={onNewSsh}
+          onClick={() => {
+            onNewSsh()
+            onClose?.()
+          }}
         >
           <CodeFilled /> {e('newBookmark')}
         </div>
@@ -107,12 +114,15 @@ export default function AddBtnMenu ({
         {!isAIDisabled() && (
           <div
             className={cls}
-            onClick={onNewSshAI}
+            onClick={() => {
+              onNewSshAI()
+              onClose?.()
+            }}
           >
             <RobotOutlined /> {e('createBookmarkByAI')}
           </div>
         )}
-        <QuickConnect batch={batch} inputOnly />
+        <QuickConnect batch={batch} inputOnly onConnected={onClose} />
         <Tabs
           activeKey={activeTab}
           onChange={setActiveTab}

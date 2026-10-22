@@ -141,24 +141,48 @@ export class StartupQueue {
 
   // ---- queue ----
 
+  buildWindowsLocalCd = (folder) => {
+    const tab = this.term.props?.tab || {}
+    const shell = tab.localShell
+    const exec = String(tab.execWindows || '')
+    const isCmd = shell === 'cmd' || (!shell && /cmd\.exe$/i.test(exec))
+    const p = String(folder || '')
+    if (isCmd) {
+      return createWindowsRestoreCwdCommand(p) || `cd /d "${p.replace(/"/g, '""')}"`
+    }
+    // PowerShell / pwsh
+    return `Set-Location -LiteralPath '${p.replace(/'/g, "''")}'`
+  }
+
   runInitScript = () => {
     const { term } = this
     window.store.triggerResize()
+    const tab = term.props.tab || {}
     const {
       startDirectory,
+      startDirectoryLocal,
       runScripts
-    } = term.props.tab
+    } = tab
+    const configStartLocal = term.props.config?.startDirectoryLocal || ''
 
     const scripts = runScripts ? [...runScripts] : []
     const reloadCwd = term.props.config.restoreTerminalSessionOnReload && this.isRestorable()
       ? term.props.tab._reloadState?.cwd
       : ''
-    const startFolder = reloadCwd || startDirectory || window.initFolder
+    // 本地会话优先用 startDirectoryLocal（书签「起始目录:本地」）
+    const startFolder = reloadCwd ||
+      startDirectory ||
+      (this.isLocal() ? (startDirectoryLocal || configStartLocal) : '') ||
+      window.initFolder
     let cwdCommand = ''
     if (startFolder) {
-      cwdCommand = this.isPosixShell()
-        ? createRestoreCwdCommand(startFolder)
-        : createWindowsRestoreCwdCommand(startFolder) || `cd "${startFolder}"`
+      if (this.isPosixShell()) {
+        cwdCommand = createRestoreCwdCommand(startFolder)
+      } else if (this.isWindowsLocal()) {
+        cwdCommand = this.buildWindowsLocalCd(startFolder)
+      } else {
+        cwdCommand = createWindowsRestoreCwdCommand(startFolder) || `cd "${startFolder}"`
+      }
     }
     if (cwdCommand) {
       scripts.unshift({ script: cwdCommand, delay: 0 })

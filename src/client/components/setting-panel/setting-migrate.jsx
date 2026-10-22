@@ -1,105 +1,239 @@
 /**
- * Local data migrate: export / import connections, history, settings.
+ * Configure SQLite DB paths + ops UI config JSON path.
+ * Changes are written to db-paths.json; DB paths take effect after restart.
  */
 
-import { Button, Descriptions } from 'antd'
-import {
-  ImportOutlined,
-  ExportOutlined
-} from '@ant-design/icons'
+import { useEffect, useState } from 'react'
+import { Button, Input, Space, Typography, Alert } from 'antd'
+import { FolderOpenOutlined, ReloadOutlined, SaveOutlined, ImportOutlined } from '@ant-design/icons'
 import { auto } from 'manate/react'
-import Upload from '../common/upload'
+import message from '../common/message'
+import {
+  loadOpsUiConfigFromDisk,
+  saveOpsUiConfigToDisk
+} from '../ops/ops-ui-config'
 
-const e = window.translate
+const { Text } = Typography
 
-const migrateLabels = {
-  bookmarks: '连接 / 书签',
-  bookmarkGroups: '连接分类',
-  profiles: '认证资料',
-  addressBookmarks: '地址书签',
-  addressBookmarksLocal: '本地地址书签',
-  history: '链接历史',
-  terminalCommandHistory: '命令历史',
-  aiChatHistory: 'AI 对话历史',
-  transferHistory: '传输历史',
-  fileTransfers: '传输队列',
-  quickCommands: '快捷命令',
-  terminalThemes: '终端 / UI 主题',
-  workspaces: '工作区',
-  triggers: '触发器',
-  autoRunWidgets: '自动运行组件',
-  opsTasks: '运维任务',
-  opsAuditLogs: '运维审计日志',
-  opsApprovalRequests: '运维审批请求',
-  opsApprovalRules: '运维审批规则',
-  opsApprovalWhitelist: '运维审批白名单',
-  opsCommandTemplates: '运维命令模板',
-  opsWizardState: '小白向导表单',
-  opsPlaybooks: '编排脚本',
-  opsQuickActions: '运维快捷操作',
-  opsDiaryEntries: '运维日志',
-  batchInputs: '批量输入历史',
-  sftpSortSetting: 'SFTP 排序设置',
-  expandedKeys: '侧栏展开节点',
-  checkedKeys: '侧栏勾选节点',
-  resolutions: '自定义分辨率'
+function loadPaths () {
+  try {
+    return window.pre.runSync('getDbPaths') || {}
+  } catch (e) {
+    return {}
+  }
+}
+
+function loadDefaults () {
+  try {
+    return window.pre.runSync('getDefaultDbPaths') || {}
+  } catch (e) {
+    return {}
+  }
 }
 
 export default auto(function SettingMigrate () {
   const { store } = window
-  const names = typeof store.getMigrateNames === 'function'
-    ? store.getMigrateNames()
-    : []
+  const [mainPath, setMainPath] = useState('')
+  const [dataPath, setDataPath] = useState('')
+  const [opsJsonPath, setOpsJsonPath] = useState('')
+  const [active, setActive] = useState({})
+  const [defaults, setDefaults] = useState({})
+
+  function refresh () {
+    const cur = loadPaths()
+    const def = loadDefaults()
+    setActive(cur)
+    setDefaults(def)
+    setMainPath(cur.configuredMainDbPath || cur.mainDbPath || '')
+    setDataPath(cur.configuredDataDbPath || cur.dataDbPath || '')
+    setOpsJsonPath(cur.configuredOpsConfigJsonPath || cur.opsConfigJsonPath || '')
+  }
+
+  useEffect(() => {
+    refresh()
+  }, [])
+
+  async function pickFile (which) {
+    try {
+      const isJson = which === 'opsJson'
+      const res = await window.api.openDialog({
+        title: which === 'main'
+          ? '选择主库 electerm.db'
+          : (which === 'data'
+            ? '选择配置库 electerm_data.db'
+            : '选择运维配置 JSON'),
+        properties: ['openFile', 'promptToCreate'],
+        filters: isJson
+          ? [
+            { name: 'JSON', extensions: ['json'] },
+            { name: 'All', extensions: ['*'] }
+          ]
+          : [
+            { name: 'SQLite', extensions: ['db'] },
+            { name: 'All', extensions: ['*'] }
+          ]
+      })
+      const file = Array.isArray(res) ? res[0] : null
+      if (!file) return
+      if (which === 'main') setMainPath(file)
+      else if (which === 'data') setDataPath(file)
+      else setOpsJsonPath(file)
+    } catch (e) {
+      message.error(e.message || String(e))
+    }
+  }
+
+  function save (restartAfter) {
+    try {
+      const next = window.pre.runSync('setDbPaths', {
+        mainDbPath: String(mainPath || '').trim(),
+        dataDbPath: String(dataPath || '').trim(),
+        opsConfigJsonPath: String(opsJsonPath || '').trim()
+      })
+      setActive(next || {})
+      message.success(restartAfter ? '已保存，正在重启…' : '已保存（数据库路径需重启生效）')
+      if (restartAfter) {
+        setTimeout(() => store.restart?.(), 400)
+      } else {
+        refresh()
+      }
+    } catch (e) {
+      message.error(e.message || String(e))
+    }
+  }
+
+  function resetDefaults () {
+    try {
+      window.pre.runSync('setDbPaths', {
+        mainDbPath: '',
+        dataDbPath: '',
+        opsConfigJsonPath: ''
+      })
+      message.success('已恢复默认路径，数据库路径重启后生效')
+      refresh()
+    } catch (e) {
+      message.error(e.message || String(e))
+    }
+  }
+
+  function exportOpsJson () {
+    try {
+      // ensure path saved first
+      window.pre.runSync('setDbPaths', {
+        mainDbPath: String(mainPath || '').trim(),
+        dataDbPath: String(dataPath || '').trim(),
+        opsConfigJsonPath: String(opsJsonPath || '').trim()
+      })
+      const r = saveOpsUiConfigToDisk()
+      if (r?.ok) {
+        message.success('已写入：' + (r.path || opsJsonPath))
+        refresh()
+      } else {
+        message.error('写入失败')
+      }
+    } catch (e) {
+      message.error(e.message || String(e))
+    }
+  }
+
+  function importOpsJson () {
+    try {
+      window.pre.runSync('setDbPaths', {
+        mainDbPath: String(mainPath || '').trim(),
+        dataDbPath: String(dataPath || '').trim(),
+        opsConfigJsonPath: String(opsJsonPath || '').trim()
+      })
+      const data = loadOpsUiConfigFromDisk()
+      if (data) {
+        message.success('已从 JSON 加载运维配置')
+        refresh()
+      } else {
+        message.warning('文件不存在或为空')
+      }
+    } catch (e) {
+      message.error(e.message || String(e))
+    }
+  }
+
+  const engine = active.engine || 'sqlite'
 
   return (
     <div className='pd2 setting-migrate'>
-      <div className='pd1b'>
-        导出一份 JSON，包含全部应用设置、主题、连接、各类历史与传输记录。换电脑或重装后导入即可恢复。导入会覆盖当前同类数据。
+      <Alert
+        type='info'
+        showIcon
+        className='mg1b'
+        message='数据库与运维配置 JSON 可分别指定路径'
+        description={(
+          <div>
+            <div>主库 electerm.db：书签、历史、运维数据、localKv 等</div>
+            <div>配置库 electerm_data.db：应用设置（userConfig）</div>
+            <div>运维配置 JSON：运维中心布局/选项等（替代运维中心内导入导出）</div>
+            <div className='mg1t'>改数据库路径并保存后需重启才会加载新文件。</div>
+          </div>
+        )}
+      />
+
+      <div className='mg2t'>
+        <Text strong>主库路径（electerm.db）</Text>
+        <Space.Compact className='width-100 mg1t' style={{ width: '100%' }}>
+          <Input
+            value={mainPath}
+            onChange={e => setMainPath(e.target.value)}
+            placeholder={defaults.mainDbPath || ''}
+          />
+          <Button icon={<FolderOpenOutlined />} onClick={() => pickFile('main')}>浏览</Button>
+        </Space.Compact>
       </div>
-      <div className='pd1y'>
-        <Button
-          type='primary'
-          icon={<ExportOutlined />}
-          className='mg1r'
-          onClick={store.handleExportAllData}
-        >
-          {e('export') === 'export' ? '导出全部数据' : e('export')}
-        </Button>
-        <Upload
-          beforeUpload={store.importAll}
-          fileList={[]}
-          className='inline'
-        >
-          <Button icon={<ImportOutlined />}>
-            {e('importFromFile') === 'importFromFile' ? '从文件导入' : e('importFromFile')}
+
+      <div className='mg2t'>
+        <Text strong>配置库路径（electerm_data.db）</Text>
+        <Space.Compact className='width-100 mg1t' style={{ width: '100%' }}>
+          <Input
+            value={dataPath}
+            onChange={e => setDataPath(e.target.value)}
+            placeholder={defaults.dataDbPath || ''}
+          />
+          <Button icon={<FolderOpenOutlined />} onClick={() => pickFile('data')}>浏览</Button>
+        </Space.Compact>
+      </div>
+
+      <div className='mg2t'>
+        <Text strong>运维配置 JSON（ops-ui-config.json）</Text>
+        <Space.Compact className='width-100 mg1t' style={{ width: '100%' }}>
+          <Input
+            value={opsJsonPath}
+            onChange={e => setOpsJsonPath(e.target.value)}
+            placeholder={defaults.opsConfigJsonPath || ''}
+          />
+          <Button icon={<FolderOpenOutlined />} onClick={() => pickFile('opsJson')}>浏览</Button>
+        </Space.Compact>
+        <Space wrap className='mg1t'>
+          <Button icon={<SaveOutlined />} onClick={exportOpsJson}>写入当前配置到 JSON</Button>
+          <Button icon={<ImportOutlined />} onClick={importOpsJson}>从 JSON 加载</Button>
+        </Space>
+      </div>
+
+      <div className='mg2t'>
+        <Space wrap>
+          <Button type='primary' onClick={() => save(true)} icon={<ReloadOutlined />}>
+            保存并重启
           </Button>
-        </Upload>
+          <Button onClick={() => save(false)}>仅保存</Button>
+          <Button onClick={resetDefaults}>恢复默认路径</Button>
+        </Space>
       </div>
-      <Descriptions
-        className='mg2t'
-        size='small'
-        column={1}
-        title='当前将导出的内容'
-      >
-        <Descriptions.Item label='应用设置（含主题选择、字体等）'>
-          全部
-        </Descriptions.Item>
-        {names.map((n) => {
-          const v = store[n]
-          const label = migrateLabels[n] || n
-          let count = 0
-          if (Array.isArray(v)) {
-            count = v.length
-          } else if (v != null && typeof v === 'object') {
-            count = Object.keys(v).length
-          }
-          return (
-            <Descriptions.Item key={n} label={label}>
-              {count}
-            </Descriptions.Item>
-          )
-        })}
-      </Descriptions>
+
+      <div className='mg3t font12'>
+        <div>引擎：{engine}</div>
+        <div>当前已加载主库：{active.mainDbPath || '-'}</div>
+        <div>当前已加载配置库：{active.dataDbPath || '-'}</div>
+        <div>运维配置 JSON：{active.opsConfigJsonPath || '-'}</div>
+        <div>路径配置文件：{active.configFilePath || defaults.configFilePath || '-'}</div>
+        <div className='mg1t'>
+          说明：路径写在固定的 db-paths.json。加密密钥仍在默认用户目录的 storage-key.enc，换机时请一并拷贝。
+        </div>
+      </div>
     </div>
   )
 })

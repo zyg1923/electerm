@@ -59,6 +59,78 @@ export const computePassedTime = (startTime) => {
   return formatTime(allTimeNeed)
 }
 
+/** Keep cumulative byte samples for about the last 1.5s. */
+export function pushByteMark (marks, t, bytes, keepMs = 1500) {
+  const next = Array.isArray(marks) ? marks.slice() : []
+  const n = Number(bytes) || 0
+  const last = next[next.length - 1]
+  if (!last || n !== last.bytes || t - last.t >= 100) {
+    next.push({ t, bytes: n })
+  } else {
+    last.t = t
+  }
+  const cut = t - keepMs
+  while (next.length > 2 && next[0].t < cut) {
+    next.shift()
+  }
+  return next
+}
+
+/**
+ * Bytes/sec over the last second.
+ * Uses the real elapsed span so a single burst is not treated as the ongoing speed.
+ */
+export function rollingBps (marks, now = Date.now(), windowMs = 1000) {
+  if (!Array.isArray(marks) || marks.length === 0) {
+    return 0
+  }
+  const last = marks[marks.length - 1]
+  const idle = now - last.t
+  if (idle > windowMs) {
+    return 0
+  }
+  let base = marks[0]
+  const cut = now - windowMs
+  for (let i = 0; i < marks.length; i++) {
+    if (marks[i].t <= cut) {
+      base = marks[i]
+    } else {
+      break
+    }
+  }
+  const span = (now - base.t) / 1000
+  if (span < 0.4) {
+    return 0
+  }
+  return Math.max(0, (last.bytes - base.bytes) / span)
+}
+
+export function etaFromBps (bytes, total, bps, now = Date.now()) {
+  const done = Number(bytes) || 0
+  const all = Number(total) || 0
+  const speed = Number(bps) || 0
+  if (all > 0 && done >= all) {
+    return {
+      leftTime: '0s',
+      leftTimeInt: 0,
+      etaTime: now
+    }
+  }
+  if (!speed || all <= done) {
+    return {
+      leftTime: '-',
+      leftTimeInt: 0,
+      etaTime: 0
+    }
+  }
+  const leftMs = ((all - done) / speed) * 1000
+  return {
+    leftTime: leftMs < sec ? '<1s' : formatTime(leftMs),
+    leftTimeInt: leftMs,
+    etaTime: now + leftMs
+  }
+}
+
 export const computeLeftTime = (bytes, total, startTime) => {
   if (!total || total <= 0 || bytes >= total) {
     return {

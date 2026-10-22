@@ -42,6 +42,30 @@
     // shrink that cushion, or the first row gets clipped again.
     padding-top calc(var(--term-pad, 20px) + (48px / var(--app-zoom, 1))) !important
 
+.term-line-gutter
+  position absolute
+  left 0
+  top 0
+  bottom 0
+  z-index 6
+  width 40px
+  overflow hidden
+  box-sizing border-box
+  pointer-events none
+  user-select none
+  background var(--main)
+  border-right 1px solid var(--main-darker, rgba(128, 128, 128, 0.25))
+  color var(--text)
+  opacity 0.55
+  .term-line-num
+    height var(--term-cell-height, 16px)
+    line-height var(--term-cell-height, 16px)
+    padding 0 6px 0 4px
+    text-align right
+    font-variant-numeric tabular-nums
+    white-space nowrap
+    overflow hidden
+
 .vertical
   .term-wrap.not-first-term
     border-top 1px solid var(--main-lighter)
@@ -261,11 +285,23 @@
 
 .terminal-error-handle
   position absolute
-  left 0
-  top 0
-  z-index 100
+  left 8px
+  right 8px
+  top calc(var(--term-pad, 20px) + (48px / var(--app-zoom, 1)))
+  z-index 120
   background var(--main)
-  max-width calc(100% - 24px)
+  max-width calc(100% - 16px)
+  max-height calc(100% - 72px)
+  overflow auto
+  white-space pre-wrap
+  word-break break-word
+  box-shadow 0 4px 16px rgba(0, 0, 0, 0.35)
+  .ant-alert-message
+  .ant-alert-title
+    white-space pre-wrap
+    word-break break-word
+.terminal-error-actions
+  margin-top 4px
 
 .terminal-fontsize-reset
   position absolute

@@ -16,6 +16,7 @@ import { filesRef } from '../common/ref'
 import findParent from '../../common/find-parent'
 import { removeClass } from '../../common/class'
 import { beginSlideSelect, blockSlideDrag, consumeSuppressClick } from './slide-select'
+import { SPEED_IDLE_MS, nameHitsQuery, handleSpeedKey } from './speed-search'
 
 const e = window.translate
 const fileItemCls = 'sftp-item'
@@ -28,7 +29,8 @@ export default class FileListTable extends Component {
     super(props)
     this.state = {
       ...this.initFromProps(),
-      scrollTop: 0
+      scrollTop: 0,
+      speedQuery: ''
     }
   }
 
@@ -110,7 +112,11 @@ export default class FileListTable extends Component {
     e && e.dataTransfer && e.dataTransfer.clearData()
   }
 
-  componentDidUpdate (prevProps) {
+  componentWillUnmount () {
+    clearTimeout(this.speedTimer)
+  }
+
+  componentDidUpdate (prevProps, prevState) {
     const prevList = prevProps.fileList
     const nextList = this.props.fileList
     const contentChanged = prevList.length !== nextList.length ||
@@ -121,6 +127,41 @@ export default class FileListTable extends Component {
       }
       this.setState({ scrollTop: 0 })
     }
+    const query = this.state.speedQuery
+    if (!query || query === prevState.speedQuery) {
+      return
+    }
+    const idx = nextList.findIndex(item => nameHitsQuery(item, query))
+    if (idx < 0 || !this.containerRef.current) {
+      return
+    }
+    const top = idx * 36
+    this.containerRef.current.scrollTop = top
+    if (this.state.scrollTop !== top) {
+      this.setState({ scrollTop: top })
+    }
+  }
+
+  setSpeedQuery = (speedQuery) => {
+    clearTimeout(this.speedTimer)
+    this.setState({ speedQuery })
+    if (speedQuery) {
+      this.speedTimer = setTimeout(() => {
+        this.setState({ speedQuery: '' })
+      }, SPEED_IDLE_MS)
+    }
+  }
+
+  onSpeedKey = (e) => {
+    handleSpeedKey(e, this.state.speedQuery, this.setSpeedQuery)
+  }
+
+  onListMouseDown = (event) => {
+    const el = this.containerRef.current
+    if (el && document.activeElement !== el) {
+      el.focus({ preventScroll: true })
+    }
+    beginSlideSelect(this, event)
   }
 
   onScroll = (e) => {
@@ -304,11 +345,15 @@ export default class FileListTable extends Component {
     const { type } = this.props
     const cls = item.isParent ? 'parent-file-item' : 'real-file-item'
     const key = item.id ?? index + 'file-item'
+    const query = this.state.speedQuery
     const fileProps = {
       ...this.props.getFileProps(item, type),
       cls,
       properties: this.getRenderProperties(),
-      setClickFileId: this.setClickFileId
+      speedQuery: query,
+      speedHit: nameHitsQuery(item, query),
+      setClickFileId: this.setClickFileId,
+      refreshContextMenu: this.refreshContextMenu
     }
     return (
       <FileSection
@@ -362,17 +407,60 @@ export default class FileListTable extends Component {
   }
 
   handleDropdownOpenChange = (open) => {
+    this.contextMenuOpen = open
     if (open) {
       this.forceUpdate()
     }
   }
 
+  refreshContextMenu = () => {
+    if (this.contextMenuOpen) {
+      this.forceUpdate()
+    }
+  }
+
+  handleMenuOpenChange = (openKeys) => {
+    const inst = this.getClickedFile()
+    if (!inst?.ensureHierarchyLoaded) {
+      return
+    }
+    for (const key of openKeys || []) {
+      if (key === 'hierarchy-submenu') {
+        inst.ensureHierarchyLoaded(inst.getHierarchyRootPath())
+      } else if (key.startsWith('hierarchy-submenu:')) {
+        inst.ensureHierarchyLoaded(
+          decodeURIComponent(key.slice('hierarchy-submenu:'.length))
+        )
+      }
+    }
+  }
+
   onContextMenuFile = ({ key }) => {
-    if (key === 'more-submenu' || key === 'new-submenu') {
+    if (
+      key === 'more-submenu' ||
+      key === 'new-submenu' ||
+      key === 'hierarchy-submenu' ||
+      key.startsWith('hierarchy-submenu:') ||
+      key.startsWith('hierarchy-loading:') ||
+      key.startsWith('hierarchy-empty:')
+    ) {
       return
     }
     const inst = this.getClickedFile()
-    if (inst && typeof inst[key] === 'function') {
+    if (!inst) {
+      return
+    }
+    if (key.startsWith('hierarchyOpen:')) {
+      const dirPath = decodeURIComponent(key.slice('hierarchyOpen:'.length))
+      inst.openHierarchyPath?.(dirPath)
+      return
+    }
+    if (key.startsWith('hierarchyFile:')) {
+      const filePath = decodeURIComponent(key.slice('hierarchyFile:'.length))
+      inst.openHierarchyFile?.(filePath)
+      return
+    }
+    if (typeof inst[key] === 'function') {
       inst[key]()
     }
   }
@@ -391,6 +479,7 @@ export default class FileListTable extends Component {
 
   render () {
     const { fileList, height, type } = this.props
+    const { speedQuery } = this.state
     const extra = this.props.sshSftpSplitView ? 148 : 194
     const containerHeight = Math.max(80, height - extra)
     const props = {
@@ -399,23 +488,27 @@ export default class FileListTable extends Component {
       style: {
         height: containerHeight
       },
+      tabIndex: 0,
       draggable: false,
       onScroll: this.onScroll,
       onClick: this.handleClick,
       onDoubleClick: this.handleDoubleClick,
+      onKeyDown: this.onSpeedKey,
       onDragOver: this.onDragOver,
       onDragEnter: this.onDragEnter,
       onDragLeave: this.onDragLeave,
       onDrop: this.onDrop,
       onDragEnd: this.onDragEnd,
-      onMouseDown: (event) => beginSlideSelect(this, event),
+      onMouseDown: this.onListMouseDown,
       onDragStartCapture: (event) => blockSlideDrag(this, event)
     }
-    const cls = classnames('sftp-table relative')
+    const cls = classnames('sftp-table relative', { 'sftp-speed-on': !!speedQuery })
     const ddProps = {
       menu: {
         items: this.renderContextMenuFile(),
-        onClick: this.onContextMenuFile
+        onClick: this.onContextMenuFile,
+        onOpenChange: this.handleMenuOpenChange,
+        subMenuOpenDelay: 0.15
       },
       trigger: ['contextMenu'],
       onOpenChange: this.handleDropdownOpenChange
@@ -444,6 +537,11 @@ export default class FileListTable extends Component {
             />
           </div>
         </Dropdown>
+        {
+          speedQuery
+            ? <div className='sftp-speed-pop'>{speedQuery}</div>
+            : null
+        }
       </div>
     )
   }

@@ -48,7 +48,12 @@ export default auto(function HistoryPanel () {
       <Table
         size='small'
         rowKey='id'
-        pagination={{ pageSize: 8 }}
+        pagination={{
+          pageSize: 10,
+          showSizeChanger: true,
+          pageSizeOptions: ['10', '20', '30', '50', '100'],
+          showTotal: t => `共 ${t} 条`
+        }}
         columns={taskCols}
         dataSource={store.opsTasks || []}
         locale={{ emptyText: ot('empty') }}
@@ -57,7 +62,12 @@ export default auto(function HistoryPanel () {
       <Table
         size='small'
         rowKey='id'
-        pagination={{ pageSize: 8 }}
+        pagination={{
+          pageSize: 10,
+          showSizeChanger: true,
+          pageSizeOptions: ['10', '20', '30', '50', '100'],
+          showTotal: t => `共 ${t} 条`
+        }}
         columns={auditCols}
         dataSource={store.opsAuditLogs || []}
         locale={{ emptyText: ot('empty') }}

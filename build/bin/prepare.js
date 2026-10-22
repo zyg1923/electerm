@@ -5,6 +5,7 @@
 const pack = require('../../package.json')
 const os = require('os')
 const { resolve } = require('path')
+const { spawnSync } = require('child_process')
 const { version } = pack
 const { mkdir, rm, exec, echo, cp } = require('shelljs')
 const dir = 'dist/v' + version
@@ -19,6 +20,9 @@ delete pack.standard
 delete pack.files
 delete pack.engines
 delete pack.preferGlobal
+// Packed app only needs runtime deps — leave vite/@types/node out of work/app
+delete pack.devDependencies
+delete pack.optionalDependencies
 
 if (isWin) {
   delete pack.dependencies['node-bash']
@@ -27,8 +31,6 @@ if (isWin) {
 }
 
 echo('start pack prepare')
-// echo('install test deps')
-// exec(`PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm i -D -E playwright@1.28.1 --no-save && npm i -D -E @playwright/test@1.28.1 --no-save`)
 const timeStart = +new Date()
 rm('-rf', dir)
 rm('-rf', 'dist/latest')
@@ -50,7 +52,32 @@ require('fs').writeFileSync(
   )
 )
 
-exec(`cd work/app && npm i --omit=dev && cd ${cwd}`)
+// npm i into work/app — this step is slow; show live progress
+echo('[prepare] npm i production deps into work/app (may take several minutes)…')
+const npmArgs = [
+  'i',
+  '--omit=dev',
+  '--legacy-peer-deps',
+  '--no-audit',
+  '--no-fund',
+  '--prefer-offline',
+  '--progress'
+]
+const npmRes = spawnSync(
+  isWin ? 'npm.cmd' : 'npm',
+  npmArgs,
+  {
+    cwd: resolve(cwd, 'work/app'),
+    stdio: 'inherit',
+    env: process.env,
+    shell: isWin
+  }
+)
+if (npmRes.status !== 0) {
+  echo('[prepare] ERROR: npm i failed in work/app')
+  process.exit(npmRes.status || 1)
+}
+echo('[prepare] npm i done')
 rm('-rf', 'work/app/node_modules/.bin')
 // Remove axios browser/ESM builds and unnecessary files (keep only lib/ and node CJS)
 rm('-rf', 'work/app/node_modules/axios/dist/esm')

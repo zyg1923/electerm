@@ -26,7 +26,10 @@ import {
 } from '../../common/constants'
 import { isAIDisabled } from '../../common/ai-feature'
 import { ConfigProvider } from 'antd'
+import zhCN from 'antd/locale/zh_CN'
+import enUS from 'antd/locale/en_US'
 import { NotificationContainer } from '../common/notification'
+import { ensureEscLayer } from '../../common/esc-layer'
 import RightSidePanel from '../side-panel-r/side-panel-r'
 import ConnectionHoppingWarning from './connection-hopping-warnning'
 import SshConfigLoadNotify from '../ssh-config/ssh-config-load-notify'
@@ -39,6 +42,11 @@ import BookmarkFromHistoryModal from '../bookmark-form/bookmark-from-history-mod
 import AutoSync from '../setting-sync/auto-sync'
 import BatchOpRunner from '../batch-op/batch-op-runner'
 import OpsCenter from '../ops/ops-center'
+import OpsDiaryCheckinHost from '../ops/ops-diary-checkin-host'
+import OpsDiaryTimedRemindHost from '../ops/ops-diary-timed-remind-host'
+import OpsDiaryScheduleHost from '../ops/ops-diary-schedule-host'
+import { isStandaloneOpsWindow } from '../../common/standalone-ops'
+import { startOpsWindowBridge } from '../../common/ops-window-bridge'
 import OpsFileEditorModal from '../ops/ops-file-editor'
 import ArchiveDialogHost from '../ops/archive-modal'
 import UnixTimestampTooltip from '../terminal/unix-timestamp-tooltip'
@@ -61,7 +69,9 @@ const Opacity = lazy(() => import('../common/opacity'))
 
 export default auto(function Index (props) {
   useEffect(() => {
+    ensureEscLayer()
     const { store } = props
+    const stopOpsBridge = startOpsWindowBridge(store)
     window.addEventListener('resize', store.onResize)
     setTimeout(store.triggerResize, 200)
     const { ipcOnEvent } = window.pre
@@ -73,6 +83,12 @@ export default auto(function Index (props) {
     ipcOnEvent('selectall', store.selectall)
     ipcOnEvent('focused', store.focus)
     ipcOnEvent('blur', store.onBlur)
+    ipcOnEvent('maximize', () => {
+      store.isMaximized = true
+    })
+    ipcOnEvent('unmaximize', () => {
+      store.isMaximized = false
+    })
     ipcOnEvent('zoom-reset', store.onZoomReset)
     ipcOnEvent('zoomin', store.onZoomIn)
     ipcOnEvent('zoomout', store.onZoomout)
@@ -92,9 +108,21 @@ export default auto(function Index (props) {
     }
     store.isSecondInstance = window.pre.runSync('isSecondInstance')
     store.initData()
-    store.checkForDbUpgrade()
-    store.handleGetSerials()
-    store.checkPendingDeepLink()
+    if (!isStandaloneOpsWindow()) {
+      store.checkForDbUpgrade()
+      store.handleGetSerials()
+      store.checkPendingDeepLink()
+      // Ops native window crashed → fall back to float modal in main window
+      window.pre?.ipcOnEvent?.('ops-window-crashed', () => {
+        try {
+          window.store.opsCenterVisible = true
+          window.store.opsCenterReveal = (window.store.opsCenterReveal || 0) + 1
+        } catch (e) {}
+      })
+    }
+    return () => {
+      stopOpsBridge?.()
+    }
   }, [])
 
   // Track the actual input modality rather than a static capability probe:
@@ -285,8 +313,50 @@ export default auto(function Index (props) {
   const cmdSuggestionsProps = {
     suggestions: store.terminalCommandSuggestions
   }
+  const langCode = String(config.language || window.initLanguage || 'en_us')
+  const baseLocale = langCode.startsWith('zh') ? zhCN : enUS
+  const antdLocale = {
+    ...baseLocale,
+    Modal: {
+      ...(baseLocale.Modal || {}),
+      cancelText: '取消'
+    },
+    Popconfirm: {
+      ...(baseLocale.Popconfirm || {}),
+      cancelText: '取消'
+    }
+  }
+  const standaloneOps = isStandaloneOpsWindow()
+  if (standaloneOps) {
+    return (
+      <ConfigProvider
+        locale={antdLocale}
+        theme={uiThemeConfig}
+      >
+        <div className='ops-standalone-root'>
+          <InputContextMenu />
+          <CssOverwrite
+            {...confsCss}
+            configLoaded={configLoaded}
+          />
+          <UiTheme
+            {...themeProps}
+          />
+          <CustomCss customCss={config.customCss} configLoaded={configLoaded} />
+          <NotificationContainer />
+          <OpsDiaryCheckinHost />
+          <OpsDiaryTimedRemindHost />
+          <OpsDiaryScheduleHost />
+          <OpsCenter />
+          <OpsFileEditorModal />
+          <ArchiveDialogHost />
+        </div>
+      </ConfigProvider>
+    )
+  }
   return (
     <ConfigProvider
+      locale={antdLocale}
       theme={uiThemeConfig}
     >
       <div {...ext1}>
@@ -363,6 +433,9 @@ export default auto(function Index (props) {
         <WorkspaceSaveModal store={store} />
         <BookmarkFromHistoryModal />
         <NotificationContainer />
+        <OpsDiaryCheckinHost />
+        <OpsDiaryTimedRemindHost />
+        <OpsDiaryScheduleHost />
         <BatchOpRunner />
         <OpsCenter />
         <OpsFileEditorModal />

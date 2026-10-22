@@ -9,8 +9,8 @@ import highlight from '../common/highlight'
 import uid from '../../common/uid'
 
 function areEqual (prevProps, nextProps) {
-  const prevSelected = prevProps.selectedItemId === prevProps.item.id
-  const nextSelected = nextProps.selectedItemId === nextProps.item.id
+  const prevSelected = prevProps.selectedItemId === prevProps.item?.id
+  const nextSelected = nextProps.selectedItemId === nextProps.item?.id
   const prevSearchSelected = Boolean(prevProps.searchSelected)
   const nextSearchSelected = Boolean(nextProps.searchSelected)
 
@@ -20,7 +20,7 @@ function areEqual (prevProps, nextProps) {
     prevProps.keyword === nextProps.keyword &&
     prevSelected === nextSelected &&
     prevSearchSelected === nextSearchSelected &&
-    prevProps.item.id === nextProps.item.id &&
+    prevProps.item?.id === nextProps.item?.id &&
     prevProps.itemLevel === nextProps.itemLevel &&
     prevProps.itemColor === nextProps.itemColor &&
     prevProps.itemDescription === nextProps.itemDescription &&
@@ -80,16 +80,16 @@ function TreeListItem (props) {
       )
     : null
   const title = isGroup
-    ? item.title
-    : props.itemLabel
-  const titleAll = title + (item.description ? ' - ' + item.description : '')
+    ? (item && typeof item === 'object' ? (item.title || '') : '')
+    : (props.itemLabel || '')
+  const titleAll = String(title || '') + (item?.description ? ' - ' + item.description : '')
   const titleTip = !isGroup
     ? `${titleAll} · 双击${window.translate('connect')}`
     : titleAll
   const titleHighlight = isGroup
-    ? item.title || 'no title'
+    ? title || 'default'
     : highlight(
-      title,
+      String(title || ''),
       props.keyword
     )
   const propsAll = {

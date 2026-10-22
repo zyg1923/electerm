@@ -13,6 +13,9 @@ class Sftp {
   async init (terminalId, port) {
     const id = generate()
     const ws = await initWs('sftp', id, terminalId, undefined, port)
+    if (!ws) {
+      throw new Error('sftp websocket unavailable (backend not ready or session closed)')
+    }
     this.ws = ws
     this.id = id
     this.terminalId = terminalId
@@ -41,6 +44,32 @@ class Sftp {
         const uid = func + ':' + fid
         // let ws = await initWs()
         return new Promise((resolve, reject) => {
+          let settled = false
+          const timer = setTimeout(() => {
+            done(new Error(func + ' timed out'))
+          }, 15000)
+          const done = (err, data) => {
+            if (settled) {
+              return
+            }
+            settled = true
+            clearTimeout(timer)
+            if (err) {
+              reject(err)
+            } else {
+              resolve(data)
+            }
+          }
+          // Register the reply handler before sending, so a fast response
+          // cannot arrive before the listener exists and leave the caller hanging.
+          ws.once((arg) => {
+            if (!arg || arg.error) {
+              const message = arg?.error?.message || (func + ' failed')
+              console.debug('sftp error', message)
+              return done(new Error(message))
+            }
+            done(null, arg.data)
+          }, uid)
           ws.s({
             action: 'sftp-func',
             id,
@@ -50,13 +79,6 @@ class Sftp {
             terminalId,
             type: this.type
           })
-          ws.once((arg) => {
-            if (arg.error) {
-              console.debug('sftp error', arg.error.message)
-              return reject(new Error(arg.error.message))
-            }
-            resolve(arg.data)
-          }, uid)
         })
       }
     })
@@ -64,12 +86,19 @@ class Sftp {
 
   async destroy () {
     const { ws } = this
-    ws.s({
-      action: 'sftp-destroy',
-      id: this.id,
-      terminalId: this.terminalId
-    })
-    ws.close()
+    if (!ws) {
+      return
+    }
+    try {
+      ws.s({
+        action: 'sftp-destroy',
+        id: this.id,
+        terminalId: this.terminalId
+      })
+    } catch (e) {}
+    try {
+      ws.close()
+    } catch (e) {}
   }
 }
 

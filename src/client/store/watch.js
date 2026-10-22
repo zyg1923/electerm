@@ -17,15 +17,90 @@ import {
   opsQuickActionsLsKey,
   opsQuickRunLogsLsKey,
   opsDiaryLsKey,
-  opsDiaryEventsLsKey
+  opsDiaryEventsLsKey,
+  opsDiaryTimedRemindsLsKey,
+  opsUiLsKey
 } from '../common/constants'
 import * as ls from '../common/safe-local-storage'
 import { debounce, isEmpty } from 'lodash-es'
 import deepCopy from 'json-deep-copy'
 import { refsStatic } from '../components/common/ref'
 import dataCompare from '../common/data-compare'
+import { saveOpsUiConfigToDisk } from '../components/ops/ops-ui-config'
 
-export default store => {
+function watchOpsLocalState (store) {
+  autoRun(() => {
+    ls.setItemJSON(opsWizardLsKey, store.opsWizardState || { activeTool: 'chmod', forms: {} })
+    return store.opsWizardState
+  }, func => debounce(func, 300)).start()
+
+  autoRun(() => {
+    ls.setItemJSON(opsUiLsKey, store.opsUiState || {})
+    try {
+      saveOpsUiConfigToDisk()
+    } catch (e) {}
+    return store.opsUiState
+  }, func => debounce(func, 500)).start()
+
+  autoRun(() => {
+    ls.setItemJSON(opsPlaybooksLsKey, store.opsPlaybooks || [])
+    return store.opsPlaybooks
+  }, func => debounce(func, 300)).start()
+
+  autoRun(() => {
+    ls.setItemJSON(opsQuickActionsLsKey, store.opsQuickActions || [])
+    return store.opsQuickActions
+  }, func => debounce(func, 300)).start()
+
+  autoRun(() => {
+    ls.setItemJSON(opsQuickRunLogsLsKey, store.opsQuickRunLogs || [])
+    return store.opsQuickRunLogs
+  }, func => debounce(func, 300)).start()
+
+  autoRun(() => {
+    ls.setItemJSON(opsDiaryLsKey, store.opsDiaryEntries || [])
+    return store.opsDiaryEntries
+  }, func => debounce(func, 300)).start()
+
+  autoRun(() => {
+    ls.setItemJSON(opsDiaryEventsLsKey, store.opsDiaryEvents || [])
+    return store.opsDiaryEvents
+  }, func => debounce(func, 300)).start()
+
+  autoRun(() => {
+    ls.setItemJSON(opsDiaryTimedRemindsLsKey, store.opsDiaryTimedReminds || [])
+    return store.opsDiaryTimedReminds
+  }, func => debounce(func, 300)).start()
+
+  // Cross-window sync (main ↔ 运维中心独立窗)：localStorage 变更时刷新内存
+  window.addEventListener('storage', (ev) => {
+    if (!ev.key) return
+    if (ev.key === opsDiaryLsKey) {
+      store.opsDiaryEntries = ls.getItemJSON(opsDiaryLsKey, [])
+    } else if (ev.key === opsDiaryEventsLsKey) {
+      store.opsDiaryEvents = ls.getItemJSON(opsDiaryEventsLsKey, [])
+    } else if (ev.key === opsDiaryTimedRemindsLsKey) {
+      store.opsDiaryTimedReminds = ls.getItemJSON(opsDiaryTimedRemindsLsKey, [])
+    } else if (ev.key === opsUiLsKey) {
+      const ui = ls.getItemJSON(opsUiLsKey, {})
+      store.opsUiState = ui
+      if (ui.opsCenterTab) store.opsCenterTab = ui.opsCenterTab
+    }
+  })
+}
+
+/**
+ * @param {object} store
+ * @param {{ light?: boolean }} [opts] light=true for standalone Ops window —
+ *   only persist ops localStorage keys, skip DB/config/title side-effects that
+ *   fight the main window and can crash the second renderer.
+ */
+export default (store, opts = {}) => {
+  if (opts.light) {
+    watchOpsLocalState(store)
+    return
+  }
+
   for (const name of dbNamesForWatch) {
     // ai chat history changes on every streaming tick (200ms polls,
     // per-chunk agent updates); debounce to coalesce them into one
@@ -35,8 +110,11 @@ export default store => {
       : undefined
     window[`watch${name}`] = autoRun(async () => {
       const n = store.getItems(name)
-      if (window.migrating) {
+      if (window.migrating || store.initLoadingData) {
         return
+      }
+      if (!Array.isArray(n)) {
+        return store[name]
       }
       const old = refsStatic.get('oldState-' + name)
       const { updated, added, removed } = dataCompare(
@@ -137,35 +215,7 @@ export default store => {
     return store.addressBookmarksLocal
   }).start()
 
-  autoRun(() => {
-    ls.setItemJSON(opsWizardLsKey, store.opsWizardState || { activeTool: 'chmod', forms: {} })
-    return store.opsWizardState
-  }, func => debounce(func, 300)).start()
-
-  autoRun(() => {
-    ls.setItemJSON(opsPlaybooksLsKey, store.opsPlaybooks || [])
-    return store.opsPlaybooks
-  }, func => debounce(func, 300)).start()
-
-  autoRun(() => {
-    ls.setItemJSON(opsQuickActionsLsKey, store.opsQuickActions || [])
-    return store.opsQuickActions
-  }, func => debounce(func, 300)).start()
-
-  autoRun(() => {
-    ls.setItemJSON(opsQuickRunLogsLsKey, store.opsQuickRunLogs || [])
-    return store.opsQuickRunLogs
-  }, func => debounce(func, 300)).start()
-
-  autoRun(() => {
-    ls.setItemJSON(opsDiaryLsKey, store.opsDiaryEntries || [])
-    return store.opsDiaryEntries
-  }, func => debounce(func, 300)).start()
-
-  autoRun(() => {
-    ls.setItemJSON(opsDiaryEventsLsKey, store.opsDiaryEvents || [])
-    return store.opsDiaryEvents
-  }, func => debounce(func, 300)).start()
+  watchOpsLocalState(store)
 
   autoRun(() => {
     ls.setItemJSON(checkedKeysLsKey, store.checkedKeys)

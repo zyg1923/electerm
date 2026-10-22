@@ -14,13 +14,18 @@ import { debounce } from 'lodash-es'
 import { refs } from '../components/common/ref'
 import templates from '../components/quick-commands/templates'
 import { readClipboardAsync } from '../common/clipboard'
+import { applySlashArgs } from '../common/slash-commands'
 
 // Function to parse templates in command string
 async function parseTemplates (cmd) {
   if (!cmd.includes('{{')) return cmd
 
   // Process each template from templates.js
+  // Skip args/argN — those are filled later by applySlashArgs from `/name ...`
   for (const template of templates) {
+    if (template === 'args' || /^arg\d+$/.test(template)) {
+      continue
+    }
     const placeholder = `{{${template}}}`
     if (cmd.includes(placeholder)) {
       let replacement = ''
@@ -32,8 +37,9 @@ async function parseTemplates (cmd) {
         replacement = Date.now()
       } else if (template === 'date') {
         replacement = new Date().toLocaleDateString()
+      } else {
+        continue
       }
-      // Add more conditions for any new templates as needed
 
       cmd = cmd.replaceAll(placeholder, replacement)
     }
@@ -62,7 +68,7 @@ export default Store => {
     refs.get('term-' + tid)?.runQuickCommand(cmd, inputOnly)
   }
 
-  Store.prototype.runQuickCommandItem = debounce(async (id) => {
+  Store.prototype.runQuickCommandItem = debounce(async (id, slashArgs = '', opts = {}) => {
     const {
       store
     } = window
@@ -83,16 +89,18 @@ export default Store => {
             ]
           : []
         )
+    const inputOnly = opts.inputOnly != null ? !!opts.inputOnly : !!qm.inputOnly
     for (const q of qms) {
       let realCmd = isWin
         ? q.command.replace(/\n/g, '\n\r')
         : q.command
 
-      // Parse templates
+      // Parse templates (clipboard/time/date…) then slash-line args
       realCmd = await parseTemplates(realCmd)
+      realCmd = applySlashArgs(realCmd, slashArgs)
 
       await delay(q.delay || 100)
-      runQuickCommand(realCmd, qm.inputOnly)
+      runQuickCommand(realCmd, inputOnly)
       store.editQuickCommand(qm.id, {
         clickCount: ((qm.clickCount || 0) + 1)
       })

@@ -1,6 +1,7 @@
 import { debounce } from 'lodash-es'
 import message from '../../common/message'
 import { notification } from '../../common/notification'
+import { createSafeTextDecoder, normalizeEncodeLabel } from '../../../common/safe-text-decoder.js'
 import AttachAddon from '../attach-addon-custom.js'
 import { createTriggerManager } from '../automation/index.js'
 import { isWin } from '../../../common/constants.js'
@@ -18,9 +19,10 @@ export const attachMixin = {
       this.socket,
       isWin && !this.isRemote()
     )
-    this.attachAddon.decoder = new TextDecoder(
-      this.encode || this.props.tab.encode || 'utf-8'
-    )
+    const enc = normalizeEncodeLabel(this.encode || this.props.tab.encode || 'utf-8')
+    const { decoder, label } = createSafeTextDecoder(enc)
+    this.encode = label
+    this.attachAddon.decoder = decoder
     await this.attachAddon.activate(this.term)
     if (this.osc52Addon) {
       this.osc52Addon.setSendData(this.attachAddon._sendData.bind(this.attachAddon))
@@ -29,8 +31,24 @@ export const attachMixin = {
   },
 
   switchEncoding (encode) {
-    this.encode = encode
-    this.attachAddon.decoder = new TextDecoder(encode)
+    const { decoder, label, ok } = createSafeTextDecoder(encode)
+    this.encode = label
+    if (this.attachAddon) {
+      this.attachAddon.decoder = decoder
+    }
+    if (!ok) {
+      message.warning(`编码 ${encode} 不受支持，已回退为 UTF-8`)
+    }
+    return label
+  },
+
+  scrollTerminalToBottom () {
+    const term = this.term
+    if (!term) return
+    try {
+      term._core?.scrollToBottom?.(true)
+    } catch (e) {}
+    term.scrollToBottom?.()
   },
 
   toggleKeepalive () {

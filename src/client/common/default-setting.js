@@ -47,6 +47,14 @@ export default {
   addTimeStampToTermLog: false,
   sftpPathFollowSsh: false,
   keepaliveInterval: 10000,
+  /** SFTP transfer chunk size number (see transferChunkSizeUnit) */
+  transferChunkSize: 32,
+  /** Unit for transferChunkSize: KB | MB | GB */
+  transferChunkSizeUnit: 'KB',
+  /** Parallel segment count for one file (1–256) */
+  transferConcurrency: 64,
+  /** false = whole file on one thread, no parallel chunks */
+  transferChunkEnabled: true,
   backspaceMode: '^?',
   shiftEnterMode: '\\n',
   showHiddenFilesOnSftpStart: true,
@@ -89,6 +97,8 @@ export default {
   proxyAI: '',
   sessionLogPath: '',
   transferTempDir: '',
+  /** Default local folder for SSH downloads when SFTP local panel path is empty */
+  defaultDownloadPath: '',
   sshSftpSplitView: true,
   showCmdSuggestions: true,
   autoReconnectTerminal: false,

@@ -65,8 +65,16 @@
   right 0
   padding 55px 20px 0 50px
 .setting-col
-  ::-webkit-scrollbar
+  // Hide scrollbar on bookmark lists etc.; transfer center shows its own
+  &:not(.setting-col-transfer) ::-webkit-scrollbar
     width 0
+.setting-col-transfer
+  ::-webkit-scrollbar
+    width 10px
+    height 10px
+  ::-webkit-scrollbar-thumb
+    background-color var(--primary, #1677ff)
+    border-radius 5px
 @media (max-width: 800px)
   .setting-col
     position fixed

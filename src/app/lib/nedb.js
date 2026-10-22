@@ -3,9 +3,10 @@
  * Accepts appPath and defaultUserName as parameters to avoid electron dependency
  */
 
-const { resolve } = require('path')
+const { resolve, dirname } = require('path')
 const fs = require('fs')
 const Datastore = require('@electerm/nedb')
+const { getResolvedDbPaths } = require('./db-paths-config')
 
 // Tables whose stored data values should be encrypted at rest
 const ENC_TABLES = new Set(['bookmarks', 'profiles', 'data', 'history', 'terminalCommandHistory', 'aiChatHistory'])
@@ -41,14 +42,31 @@ function createDb (appPath, defaultUserName, { enc, dec } = {}) {
     }
   }
 
-  const appDataPath = process.env.DATA_PATH || resolve(appPath, 'electerm')
+  const resolved = getResolvedDbPaths()
+  const appDataPath = resolved.appDataPath
+  // NeDB: mainDbPath may be a sqlite-style file; use its folder for *.nedb
+  const mainHint = resolved.mainDbPath || ''
+  const dbFolder = /\.db$/i.test(mainHint)
+    ? dirname(mainHint)
+    : (resolved.customMain ? mainHint : resolve(appDataPath, 'users', defaultUserName))
 
   if (!fs.existsSync(appDataPath)) {
     fs.mkdirSync(appDataPath, { recursive: true })
   }
+  if (!fs.existsSync(dbFolder)) {
+    fs.mkdirSync(dbFolder, { recursive: true })
+  }
 
   const reso = (name) => {
-    return resolve(appDataPath, 'users', defaultUserName, `electerm.${name}.nedb`)
+    if (name === 'data' && resolved.customData) {
+      const p = resolved.dataDbPath
+      if (/\.nedb$/i.test(p)) return p
+      if (/\.db$/i.test(p)) {
+        return resolve(dirname(p), 'electerm.data.nedb')
+      }
+      return resolve(p, 'electerm.data.nedb')
+    }
+    return resolve(dbFolder, `electerm.${name}.nedb`)
   }
   const tables = [
     'bookmarks',
@@ -65,16 +83,20 @@ function createDb (appPath, defaultUserName, { enc, dec } = {}) {
     'triggers',
     'history',
     'terminalCommandHistory',
-  'aiChatHistory',
-  'autoRunWidgets',
-  'opsTasks',
-  'opsAuditLogs',
-  'opsApprovalRequests',
-  'opsApprovalRules',
-  'opsApprovalWhitelist',
-  'transferHistory',
-  'fileTransfers'
-]
+    'aiChatHistory',
+    'autoRunWidgets',
+    'opsTasks',
+    'opsAuditLogs',
+    'opsApprovalRequests',
+    'opsApprovalRules',
+    'opsApprovalWhitelist',
+    'transferHistory',
+    'fileTransfers',
+    'localKv'
+  ]
+
+  // Sync KV file for renderer localStorage migration (NeDB itself is async-only)
+  const localKvPath = resolve(dbFolder, 'local-kv.json')
 
   tables.forEach(table => {
     const conf = {
@@ -83,6 +105,61 @@ function createDb (appPath, defaultUserName, { enc, dec } = {}) {
     }
     db[table] = new Datastore(conf)
   })
+
+  function readLocalKvMap () {
+    try {
+      if (!fs.existsSync(localKvPath)) return {}
+      const raw = fs.readFileSync(localKvPath, 'utf8')
+      const parsed = JSON.parse(raw || '{}')
+      return parsed && typeof parsed === 'object' ? parsed : {}
+    } catch (e) {
+      return {}
+    }
+  }
+
+  function writeLocalKvMap (map) {
+    fs.writeFileSync(localKvPath, JSON.stringify(map), 'utf8')
+  }
+
+  function localKvGet (key) {
+    const map = readLocalKvMap()
+    const k = String(key)
+    if (!Object.prototype.hasOwnProperty.call(map, k)) return null
+    return map[k] == null ? '' : String(map[k])
+  }
+
+  function localKvSet (key, value) {
+    const map = readLocalKvMap()
+    map[String(key)] = value == null ? '' : String(value)
+    writeLocalKvMap(map)
+    return true
+  }
+
+  function localKvRemove (key) {
+    const map = readLocalKvMap()
+    const k = String(key)
+    if (!Object.prototype.hasOwnProperty.call(map, k)) return 0
+    delete map[k]
+    writeLocalKvMap(map)
+    return 1
+  }
+
+  function localKvKeys () {
+    return Object.keys(readLocalKvMap())
+  }
+
+  function getDbPaths () {
+    return {
+      engine: 'nedb',
+      ...getResolvedDbPaths(),
+      appDataPath,
+      dbFolder,
+      localKvPath,
+      mainDbPath: resolve(dbFolder, 'electerm.*.nedb'),
+      dataDbPath: reso('data'),
+      note: 'NeDB uses multiple electerm.*.nedb files under dbFolder'
+    }
+  }
 
   /**
    * Encrypt a plain JSON string for storage.
@@ -128,7 +205,9 @@ function createDb (appPath, defaultUserName, { enc, dec } = {}) {
       const { _encdata: _, ...rest } = doc
       return { ...rest, ...parsed }
     } catch (e) {
-      return doc
+      console.error('decryptDoc failed', dbName, doc._id, e.message)
+      const { _encdata: _, ...rest } = doc
+      return rest
     }
   }
 
@@ -232,7 +311,12 @@ function createDb (appPath, defaultUserName, { enc, dec } = {}) {
 
   return {
     dbAction,
-    tables
+    tables,
+    getDbPaths,
+    localKvGet,
+    localKvSet,
+    localKvRemove,
+    localKvKeys
   }
 }
 

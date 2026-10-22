@@ -23,7 +23,11 @@ export default class VirtualList extends Component {
   rootRef = createRef()
 
   render () {
-    const { list, renderItem, containerHeight = 400, scrollTop = 0 } = this.props
+    const rawList = this.props.list
+    const list = Array.isArray(rawList) ? rawList : []
+    const { renderItem, containerHeight = 400, scrollTop = 0 } = this.props
+    const height = Number.isFinite(containerHeight) ? Math.max(80, containerHeight) : 400
+    const top = Number.isFinite(scrollTop) ? scrollTop : 0
 
     // offsetTop: distance from scroll container top to this list's top.
     // rootRef.offsetTop is relative to the nearest positioned ancestor, which is
@@ -33,11 +37,11 @@ export default class VirtualList extends Component {
 
     const startIndex = Math.max(
       0,
-      Math.floor((scrollTop - offsetTop) / ITEM_SIZE) - OVERSCAN
+      Math.floor((top - offsetTop) / ITEM_SIZE) - OVERSCAN
     )
     const endIndex = Math.min(
       list.length - 1,
-      Math.ceil((scrollTop + containerHeight - offsetTop) / ITEM_SIZE) + OVERSCAN
+      Math.ceil((top + height - offsetTop) / ITEM_SIZE) + OVERSCAN
     )
 
     const topSpacerHeight = startIndex * ITEM_SIZE

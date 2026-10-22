@@ -30,7 +30,7 @@ export default function AiChatSession ({
       <Popconfirm
         title='Delete this chat session?'
         okText='Delete'
-        cancelText='Cancel'
+        cancelText='取消'
         onConfirm={(e) => {
           e?.stopPropagation()
           onDeleteSession(session.sessionId)

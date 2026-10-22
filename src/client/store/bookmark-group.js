@@ -8,6 +8,41 @@ import {
 } from '../common/constants'
 import { action } from 'manate'
 
+export function parseBookmarkGroup (group) {
+  if (typeof group === 'string') {
+    try {
+      const parsed = JSON.parse(group)
+      return parsed && typeof parsed === 'object' ? parsed : null
+    } catch {
+      return null
+    }
+  }
+  if (group && typeof group === 'object') {
+    return group
+  }
+  return null
+}
+
+export function createDefaultBookmarkGroup (bookmarkIds = []) {
+  const e = window.translate
+  return {
+    title: (typeof e === 'function' && e(defaultBookmarkGroupId)) || 'default',
+    id: defaultBookmarkGroupId,
+    bookmarkIds: [...bookmarkIds],
+    color: '#0088cc'
+  }
+}
+
+export function normalizeBookmarkGroups (groups) {
+  const next = (Array.isArray(groups) ? groups : [])
+    .map(parseBookmarkGroup)
+    .filter(Boolean)
+  if (!next.some(g => g.id === defaultBookmarkGroupId)) {
+    next.unshift(createDefaultBookmarkGroup())
+  }
+  return next
+}
+
 export default Store => {
   Store.prototype.getBookmarkGroupsTotal = function () {
     return window.store.bookmarkGroups
@@ -108,11 +143,13 @@ export default Store => {
 
   Store.prototype.fixBookmarkGroups = function () {
     const { store } = window
-    const { bookmarks, bookmarkGroups } = store
+    const bookmarks = Array.isArray(store.bookmarks) ? store.bookmarks : []
+    store.bookmarkGroups = normalizeBookmarkGroups(store.bookmarkGroups)
+    const { bookmarkGroups } = store
 
     // Create sets for quick lookup
-    const bookmarkIds = new Set(bookmarks.map(b => b.id))
-    const groupIds = new Set(bookmarkGroups.map(g => g.id))
+    const bookmarkIds = new Set(bookmarks.map(b => b.id).filter(Boolean))
+    const groupIds = new Set(bookmarkGroups.map(g => g.id).filter(Boolean))
 
     // Fix bookmarkGroups
     for (const group of bookmarkGroups) {
@@ -167,7 +204,7 @@ export default Store => {
     )
 
     // Find a suitable parent for stray groups
-    if (strayGroups.length) {
+    if (strayGroups.length && defaultGroup) {
       defaultGroup.bookmarkGroupIds = [
         ...new Set([...defaultGroup.bookmarkGroupIds, ...strayGroups.map(g => g.id)])
       ]

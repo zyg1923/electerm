@@ -3,6 +3,7 @@
  */
 
 import { useEffect, useMemo, useState } from 'react'
+import { useOpsState } from './ops-form-state'
 import {
   Button,
   Checkbox,
@@ -207,13 +208,13 @@ function KeyValueRows ({
 
 function CodeRunTab () {
   const { selectedTabIds, listProps } = useOpsTabSelect()
-  const [language, setLanguage] = useState('shell')
-  const [code, setCode] = useState('echo "{\\"ok\\": true, \\"host\\": \\"{{host}}\\"}"')
-  const [paramsJson, setParamsJson] = useState('{\n  "url": "http://127.0.0.1:8080/health",\n  "timeout": 5\n}')
-  const [workDir, setWorkDir] = useState('')
-  const [timeoutMs, setTimeoutMs] = useState(60)
-  const [concurrency, setConcurrency] = useState(3)
-  const [execTarget, setExecTarget] = useState('remote')
+  const [language, setLanguage] = useOpsState('code.language', 'shell')
+  const [code, setCode] = useOpsState('code.body', 'echo "{\\"ok\\": true, \\"host\\": \\"{{host}}\\"}"')
+  const [paramsJson, setParamsJson] = useOpsState('code.paramsJson', '{\n  "url": "http://127.0.0.1:8080/health",\n  "timeout": 5\n}')
+  const [workDir, setWorkDir] = useOpsState('code.workDir', '')
+  const [timeoutMs, setTimeoutMs] = useOpsState('code.timeoutMs', 60)
+  const [concurrency, setConcurrency] = useOpsState('code.concurrency', 3)
+  const [execTarget, setExecTarget] = useOpsState('code.execTarget', 'remote')
   const [running, setRunning] = useState(false)
   const [result, setResult] = useState(null)
   const [batch, setBatch] = useState(null)
@@ -508,7 +509,7 @@ function CodeRunTab () {
 function PlaybookTabInner () {
   const { selectedTabIds, listProps } = useOpsTabSelect()
   const playbooks = listPlaybooks()
-  const [currentId, setCurrentId] = useState(playbooks[0]?.id || '')
+  const [currentId, setCurrentId] = useOpsState('playbook.currentId', playbooks[0]?.id || '')
   const current = useMemo(
     () => playbooks.find(p => p.id === currentId) || playbooks[0] || null,
     [playbooks, currentId]
@@ -855,16 +856,16 @@ const PlaybookTab = auto(PlaybookTabInner)
 
 function CurlTab () {
   const { selectedTabIds, listProps } = useOpsTabSelect()
-  const [url, setUrl] = useState('http://127.0.0.1:8080/health')
-  const [method, setMethod] = useState('GET')
-  const [headers, setHeaders] = useState([{ key: 'Accept', value: 'application/json' }])
-  const [params, setParams] = useState([])
-  const [body, setBody] = useState('')
-  const [bodyItems, setBodyItems] = useState([])
-  const [bodyType, setBodyType] = useState('raw')
-  const [timeout, setTimeoutSec] = useState(30)
-  const [timeoutOn, setTimeoutOn] = useState(true)
-  const [follow, setFollow] = useState(true)
+  const [url, setUrl] = useOpsState('curl.url', 'http://127.0.0.1:8080/health')
+  const [method, setMethod] = useOpsState('curl.method', 'GET')
+  const [headers, setHeaders] = useOpsState('curl.headers', [{ key: 'Accept', value: 'application/json' }])
+  const [params, setParams] = useOpsState('curl.params', [])
+  const [body, setBody] = useOpsState('curl.body', '')
+  const [bodyItems, setBodyItems] = useOpsState('curl.bodyItems', [])
+  const [bodyType, setBodyType] = useOpsState('curl.bodyType', 'raw')
+  const [timeout, setTimeoutSec] = useOpsState('curl.timeout', 30)
+  const [timeoutOn, setTimeoutOn] = useOpsState('curl.timeoutOn', true)
+  const [follow, setFollow] = useOpsState('curl.follow', true)
   const [cmd, setCmd] = useState('')
   const [okhttp, setOkhttp] = useState('')
   const [pasteBox, setPasteBox] = useState('')
@@ -1226,7 +1227,7 @@ function PresetTab () {
 }
 
 export default auto(function LightCodePanel () {
-  const [activeKey, setActiveKey] = useState('quick')
+  const [activeKey, setActiveKey] = useOpsState('light.tab', 'quick')
   useEffect(() => { registerJsonToolTab(setActiveKey) }, [])
   return (
     <Tabs

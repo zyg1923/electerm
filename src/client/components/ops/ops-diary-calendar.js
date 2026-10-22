@@ -2,6 +2,8 @@
  * Solar/lunar display helpers + Chinese rest-day detection for ops diary.
  */
 
+import { getDayObservances, getFestivals } from './ops-diary-festivals'
+
 /** Official rest / work adjustment (YYYY-MM-DD). rest=true 休, rest=false 班 */
 const CN_DAY_OVERRIDES = {
   // 2024
@@ -91,7 +93,85 @@ export function formatDateTime (ts) {
   return `${toDateKey(d)} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`
 }
 
-/** 阴历文案：优先 Intl Chinese calendar */
+const LUNAR_DAY_CN = [
+  '',
+  '初一', '初二', '初三', '初四', '初五', '初六', '初七', '初八', '初九', '初十',
+  '十一', '十二', '十三', '十四', '十五', '十六', '十七', '十八', '十九', '二十',
+  '廿一', '廿二', '廿三', '廿四', '廿五', '廿六', '廿七', '廿八', '廿九', '三十'
+]
+
+const LUNAR_MONTH_CN = {
+  1: '正月',
+  2: '二月',
+  3: '三月',
+  4: '四月',
+  5: '五月',
+  6: '六月',
+  7: '七月',
+  8: '八月',
+  9: '九月',
+  10: '十月',
+  11: '冬月',
+  12: '腊月'
+}
+
+/** 24 节气名称（从小寒起） */
+const SOLAR_TERM_NAMES = [
+  '小寒', '大寒', '立春', '雨水', '惊蛰', '春分',
+  '清明', '谷雨', '立夏', '小满', '芒种', '夏至',
+  '小暑', '大暑', '立秋', '处暑', '白露', '秋分',
+  '寒露', '霜降', '立冬', '小雪', '大雪', '冬至'
+]
+
+/** 相对 1900-01-06 02:05 的分钟偏移（传统节气推算表） */
+const SOLAR_TERM_INFO = [
+  0, 21208, 42467, 63836, 85337, 107014,
+  128867, 150921, 173149, 195551, 218072, 240693,
+  263343, 285989, 308563, 331033, 353350, 375494,
+  397447, 419210, 440795, 462224, 483532, 504758
+]
+
+function getSolarTermDate (year, termIndex) {
+  const base = Date.UTC(1900, 0, 6, 2, 5)
+  const ms = 31556925974.7 * (year - 1900) + SOLAR_TERM_INFO[termIndex] * 60000
+  return new Date(base + ms)
+}
+
+/** 若当天是节气则返回名称，否则空串 */
+export function getSolarTerm (dateOrKey) {
+  const d = dateOrKey instanceof Date ? dateOrKey : parseDateKey(dateOrKey)
+  if (!d || Number.isNaN(d.getTime())) return ''
+  const y = d.getFullYear()
+  const key = toDateKey(d)
+  for (let i = 0; i < 24; i++) {
+    // 年末小寒/大寒可能落在下一年推算边界，多查相邻年
+    for (const yy of [y - 1, y, y + 1]) {
+      if (toDateKey(getSolarTermDate(yy, i)) === key) {
+        return SOLAR_TERM_NAMES[i]
+      }
+    }
+  }
+  return ''
+}
+
+function toLunarDayCn (dayNum) {
+  const n = Number(dayNum)
+  if (Number.isFinite(n) && LUNAR_DAY_CN[n]) return LUNAR_DAY_CN[n]
+  return `${dayNum}日`
+}
+
+function toLunarMonthCn (monthPart) {
+  const raw = String(monthPart || '').trim()
+  if (!raw) return ''
+  if (/月/.test(raw) && !/^\d+月$/.test(raw)) {
+    return raw.replace(/月月/, '月')
+  }
+  const num = Number(String(raw).replace(/月/g, ''))
+  if (LUNAR_MONTH_CN[num]) return LUNAR_MONTH_CN[num]
+  return /月/.test(raw) ? raw : `${raw}月`
+}
+
+/** 阴历文案：八月初一 */
 export function getLunarLabel (dateOrKey) {
   const d = dateOrKey instanceof Date ? dateOrKey : parseDateKey(dateOrKey)
   if (!d || Number.isNaN(d.getTime())) return '-'
@@ -101,14 +181,11 @@ export function getLunarLabel (dateOrKey) {
       day: 'numeric'
     })
     const parts = fmt.formatToParts(d)
-    const month = parts.find(p => p.type === 'month')?.value || ''
-    const day = parts.find(p => p.type === 'day')?.value || ''
-    // Intl may return numeric month; map common
-    const full = fmt.format(d)
-    if (month && day) {
-      return `${month}${/月/.test(month) ? '' : '月'}${day}`.replace(/月月/, '月')
-    }
-    return full.replace(/\s/g, '')
+    const month = toLunarMonthCn(parts.find(p => p.type === 'month')?.value || '')
+    const dayRaw = parts.find(p => p.type === 'day')?.value || ''
+    const day = toLunarDayCn(dayRaw)
+    if (month && day) return `${month}${day}`
+    return fmt.format(d).replace(/\s/g, '').replace(/(\d+)日$/, (_, n) => toLunarDayCn(n))
   } catch (_) {
     return '-'
   }
@@ -118,7 +195,9 @@ export function getSolarLabel (dateOrKey) {
   const d = dateOrKey instanceof Date ? dateOrKey : parseDateKey(dateOrKey)
   if (!d || Number.isNaN(d.getTime())) return '-'
   const week = ['日', '一', '二', '三', '四', '五', '六'][d.getDay()]
-  return `${toDateKey(d)} 周${week}`
+  const term = getSolarTerm(d)
+  const base = `${toDateKey(d)} 周${week}`
+  return term ? `${base} · ${term}` : base
 }
 
 /** 中文星期名，如「星期四」 */
@@ -166,10 +245,15 @@ export function getRestInfo (dateOrKey) {
 
 export function enrichDateMeta (dateKey) {
   const rest = getRestInfo(dateKey)
+  const festivals = getFestivals(dateKey)
+  const observances = getDayObservances(dateKey, getSolarTerm)
   return {
     date: dateKey,
     solar: getSolarLabel(dateKey),
     lunar: getLunarLabel(dateKey),
+    solarTerm: getSolarTerm(dateKey),
+    festivals,
+    observances,
     isRest: rest.isRest,
     restLabel: rest.label,
     restKind: rest.kind

@@ -96,6 +96,27 @@ export default Store => {
     store.openSettingModal()
   }
 
+  /** Open common settings and scroll to default download path. */
+  Store.prototype.openDownloadPathSetting = function () {
+    const { store } = window
+    store.settingTab = settingMap.setting
+    store.setSettingItem(getInitItem([], settingMap.setting))
+    store.openSettingModal()
+    const scroll = (left = 20) => {
+      const el = document.querySelector('.default-download-path-setting')
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+        el.classList.add('setting-flash-highlight')
+        setTimeout(() => el.classList.remove('setting-flash-highlight'), 1800)
+        return
+      }
+      if (left > 0) {
+        setTimeout(() => scroll(left - 1), 100)
+      }
+    }
+    setTimeout(() => scroll(), 200)
+  }
+
   Store.prototype.openSettingSync = function () {
     const { store } = window
     if (
@@ -173,6 +194,18 @@ export default Store => {
     window.et.fonts = fonts
   }
 
+  /** Open transfer center (does not toggle closed). */
+  Store.prototype.openTransferPanel = function () {
+    const { store } = window
+    store.storeAssign({
+      settingTab: 'transferHistory'
+    })
+    store.setSettingItem({ id: 'transfer-history', name: 'transferHistory' })
+    if (store.showModal !== modals.setting) {
+      store.openSettingModal()
+    }
+  }
+
   Store.prototype.openTransferHistory = function () {
     const { store } = window
     if (
@@ -181,11 +214,7 @@ export default Store => {
     ) {
       return store.hideSettingModal()
     }
-    store.storeAssign({
-      settingTab: 'transferHistory'
-    })
-    store.setSettingItem({ id: 'transfer-history', name: 'transferHistory' })
-    store.openSettingModal()
+    store.openTransferPanel()
   }
 
   Store.prototype.handleChangeSettingTab = function (settingTab) {

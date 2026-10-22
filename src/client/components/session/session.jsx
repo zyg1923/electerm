@@ -204,9 +204,9 @@ export default class SessionWrapper extends Component {
   }
 
   toggleCheckSftpPathFollowSsh = () => {
-    this.setState(prevState => ({
-      sftpPathFollowSsh: !prevState.sftpPathFollowSsh
-    }))
+    const sftpPathFollowSsh = !this.state.sftpPathFollowSsh
+    window.store.updateConfig({ sftpPathFollowSsh })
+    this.setState({ sftpPathFollowSsh })
   }
 
   editTab = (up) => {
@@ -460,6 +460,7 @@ export default class SessionWrapper extends Component {
     const exts = {
       ...this.props,
       sftpPathFollowSsh,
+      toggleSftpPathFollow: this.toggleCheckSftpPathFollowSsh,
       sshSftpSplitView: this.isSplitViewEnabled(),
       cwd,
       pid: id,

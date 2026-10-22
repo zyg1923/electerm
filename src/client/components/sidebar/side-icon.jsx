@@ -6,7 +6,8 @@ export default function SideIcon (props) {
     className,
     title = '',
     active,
-    children
+    children,
+    onClick
   } = props
   if (show === false) {
     return null
@@ -18,6 +19,7 @@ export default function SideIcon (props) {
     <div
       className={cls}
       title={title}
+      onClick={onClick}
     >
       {children}
     </div>

@@ -1,6 +1,7 @@
-
 .item-list-wrap
   overflow-y scroll
+  -webkit-user-select none
+  user-select none
   &::-webkit-scrollbar
     width 0
 .list-item-edit
@@ -21,12 +22,16 @@
 
 .list-item-title
   flex-grow: 1
+  -webkit-user-select none
+  user-select none
 .item-list-unit
   display flex
   position relative
   margin-bottom 1px
   cursor pointer
   line-height 1.8
+  -webkit-user-select none
+  user-select none
   &.active
     background var(--primary)
     color var(--primary-contrast)

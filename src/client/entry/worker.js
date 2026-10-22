@@ -3,6 +3,31 @@
  */
 
 self.insts = {}
+const deadSessionPorts = new Map()
+const DEAD_PORT_TTL_MS = 20000
+
+function sessionPortKey (host, port) {
+  return `${host || ''}:${port}`
+}
+
+function isDeadSessionPort (host, port) {
+  const until = deadSessionPorts.get(sessionPortKey(host, port))
+  if (!until) {
+    return false
+  }
+  if (Date.now() > until) {
+    deadSessionPorts.delete(sessionPortKey(host, port))
+    return false
+  }
+  return true
+}
+
+function markDeadSessionPort (host, port) {
+  if (port == null || port === '') {
+    return
+  }
+  deadSessionPorts.set(sessionPortKey(host, port), Date.now() + DEAD_PORT_TTL_MS)
+}
 
 function createWs (
   type,
@@ -10,8 +35,15 @@ function createWs (
   sftpId = '',
   config
 ) {
-  // init gloabl ws
-  const { host, port, tokenElecterm } = config
+  // init gloabl ws — SFTP talks to the *session* port (not always main :30975)
+  const { host, port, tokenElecterm } = config || {}
+  if (!host || !port || !tokenElecterm) {
+    console.error('ws create missing config', { host, port, hasToken: !!tokenElecterm, type })
+    return Promise.resolve(null)
+  }
+  if (type === 'sftp' && isDeadSessionPort(host, port)) {
+    return Promise.resolve(null)
+  }
   const wsUrl = `ws://${host}:${port}/${type}/${id}?&sftpId=${sftpId}&token=${tokenElecterm}`
   const ws = new WebSocket(wsUrl)
   ws.s = msg => {
@@ -32,25 +64,47 @@ function createWs (
     }
     ws.addEventListener('message', func)
   }
-  ws.onclose = () => {
-    if (ws.dup) {
-      return
-    }
-    send({
-      id: ws.id,
-      action: 'close'
-    })
-    delete self.insts[ws.id]
-  }
   return new Promise((resolve) => {
+    let settled = false
+    const done = (value) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve(value)
+    }
+    const timer = setTimeout(() => {
+      try { ws.close() } catch (e) {}
+      console.warn('ws create timeout', wsUrl)
+      done(null)
+    }, 15000)
     ws.onopen = () => {
       if (self.insts[ws.id]) {
         ws.dup = true
         ws.close()
-        resolve(null)
+        done(null)
       } else {
-        resolve(ws)
+        done(ws)
       }
+    }
+    // Do not settle on error alone — Chromium often emits error then close;
+    // only close-without-open / timeout means failure (avoid false negatives).
+    ws.onerror = () => {
+      console.warn('ws create error', wsUrl)
+    }
+    ws.onclose = () => {
+      if (!settled) {
+        console.warn('ws create closed before open', wsUrl)
+        done(null)
+        return
+      }
+      if (ws.dup) {
+        return
+      }
+      send({
+        id: ws.id,
+        action: 'close'
+      })
+      delete self.insts[ws.id]
     }
   })
 }
@@ -69,26 +123,45 @@ async function onMsg (e) {
     persist
   } = e.data
   if (action === 'create') {
-    const inst = self.insts[id]
+    let inst = self.insts[id]
     if (inst instanceof WebSocket) {
-      return send({
-        action,
-        id,
-        persist
-      }, '*')
-    } else if (inst) {
-      return false
-    } else {
-      const ws = await createWs(...args)
-      if (ws) {
-        self.insts[id] = ws
+      if (inst.readyState === WebSocket.OPEN) {
+        return send({
+          action,
+          id,
+          persist
+        }, '*')
       }
+      try { inst.close() } catch (e) {}
+      delete self.insts[id]
+      inst = null
     }
-    send({
-      action,
-      persist,
-      id
-    }, '*')
+    if (inst) {
+      return false
+    }
+    const ws = await createWs(...args)
+    if (ws) {
+      self.insts[id] = ws
+      send({
+        action,
+        persist,
+        id
+      }, '*')
+    } else {
+      const cfg = (args && args[3]) || {}
+      const kind = (args && args[0]) || type || 'ws'
+      if (kind === 'sftp') {
+        markDeadSessionPort(cfg.host, cfg.port)
+      }
+      send({
+        action: 'create-failed',
+        id,
+        error: {
+          message: `websocket connect failed (${kind}) ${cfg.host || '?'}:${cfg.port || '?'} — session port dead or token mismatch; reconnect SSH tab`
+        }
+      }, '*')
+    }
+    return
   } else if (action === 'once') {
     const ws = self.insts[wsId]
     if (ws) {

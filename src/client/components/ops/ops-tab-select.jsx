@@ -25,7 +25,11 @@ function isSshTab (tab) {
 }
 
 export function useOpsTabSelect (initial) {
-  const tabs = filterOpsTabs(window.store.tabs || [])
+  const store = window.store
+  const live = store.tabs || []
+  const mirrored = store.opsMirrorTabs || []
+  // 独立运维窗没有本地会话时，用主窗口同步过来的标签列表
+  const tabs = filterOpsTabs(live.length ? live : mirrored)
   const sshIds = tabs.filter(isSshTab).map(t => t.id)
   const fallback = sshIds.length ? sshIds : tabs.map(t => t.id)
   const [selectedTabIds, setSelectedTabIds] = useState(
@@ -34,7 +38,7 @@ export function useOpsTabSelect (initial) {
 
   const listProps = {
     tabs,
-    activeTabId: window.store.activeTabId,
+    activeTabId: live.length ? store.activeTabId : (store.opsMirrorActiveTabId || ''),
     selectedTabIds,
     onSelect: (id) => {
       setSelectedTabIds(prev => {

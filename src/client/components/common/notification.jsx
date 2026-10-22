@@ -43,35 +43,53 @@ function addNotification (notif) {
   window.dispatchEvent(new CustomEvent(NOTIFICATION_EVENT))
 }
 
-function removeNotification (key) {
+function removeNotification (key, silent = false) {
   const index = notifications.findIndex(n => n.key === key)
   if (index > -1) {
-    notifications.splice(index, 1)
+    const [removed] = notifications.splice(index, 1)
     window.dispatchEvent(new CustomEvent(NOTIFICATION_EVENT))
+    if (!silent) {
+      try {
+        if (typeof removed?.onClose === 'function') {
+          removed.onClose()
+        }
+      } catch {
+        // ignore listener errors
+      }
+    }
   }
+}
+
+function withDefaultDuration (options = {}) {
+  // Tip toasts auto-close in 3s unless caller sets duration explicitly (incl. 0 = sticky)
+  if (options.duration === undefined) {
+    return { ...options, duration: 3 }
+  }
+  return options
 }
 
 export const notification = {
   success: (options) => {
-    addNotification({ ...options, type: 'success', key: options.key || generateId() })
+    addNotification({ ...withDefaultDuration(options), type: 'success', key: options.key || generateId() })
   },
   error: (options) => {
-    addNotification({ ...options, type: 'error', key: options.key || generateId() })
+    addNotification({ ...withDefaultDuration(options), type: 'error', key: options.key || generateId() })
   },
   warning: (options) => {
-    addNotification({ ...options, type: 'warning', key: options.key || generateId() })
+    addNotification({ ...withDefaultDuration(options), type: 'warning', key: options.key || generateId() })
   },
   info: (options) => {
-    addNotification({ ...options, type: 'info', key: options.key || generateId() })
+    addNotification({ ...withDefaultDuration(options), type: 'info', key: options.key || generateId() })
   },
-  destroy: (key) => {
+  destroy: (key, opts) => {
     if (key) {
-      removeNotification(key)
+      removeNotification(key, !!(opts && opts.silent))
     } else {
       notifications.length = 0
       window.dispatchEvent(new CustomEvent(NOTIFICATION_EVENT))
     }
-  }
+  },
+  has: (key) => notifications.some(n => n.key === key)
 }
 
 export function NotificationContainer () {
@@ -86,7 +104,7 @@ export function NotificationContainer () {
   const renderList = list => list.map(notif => (
     <NotificationItem
       key={notif.key}
-      message={notif.message || notif.type}
+      message={notif.message || notif.title || notif.type}
       descriptions={notif.descriptions}
       type={notif.type}
       duration={notif.duration}
@@ -113,12 +131,13 @@ export function NotificationContainer () {
   )
 }
 
-function NotificationItem ({ message, descriptions = [], type, onClose, duration = 18.5, count = 1 }) {
+function NotificationItem ({ message, descriptions = [], type, onClose, duration = 3, count = 1 }) {
   const timeoutRef = useRef(null)
+  const ms = duration === undefined || duration === null ? 3 : duration
 
   useEffect(() => {
-    if (duration > 0) {
-      timeoutRef.current = setTimeout(onClose, duration * 1000)
+    if (ms > 0) {
+      timeoutRef.current = setTimeout(onClose, ms * 1000)
     }
     return () => {
       if (timeoutRef.current) {
@@ -126,7 +145,7 @@ function NotificationItem ({ message, descriptions = [], type, onClose, duration
         timeoutRef.current = null
       }
     }
-  }, [count])
+  }, [count, ms, onClose])
 
   const handleMouseEnter = () => {
     if (timeoutRef.current) {
@@ -136,8 +155,8 @@ function NotificationItem ({ message, descriptions = [], type, onClose, duration
   }
 
   const handleMouseLeave = () => {
-    if (duration > 0 && !timeoutRef.current) {
-      timeoutRef.current = setTimeout(onClose, duration * 1000)
+    if (ms > 0 && !timeoutRef.current) {
+      timeoutRef.current = setTimeout(onClose, ms * 1000)
     }
   }
 

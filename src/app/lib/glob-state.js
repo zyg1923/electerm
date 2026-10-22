@@ -13,6 +13,8 @@ class GlobalState {
       translate: null,
       timer: null,
       childPid: null,
+      child: null,
+      backendPort: null,
       app: null,
       rawArgs: null,
       loadTime: null,

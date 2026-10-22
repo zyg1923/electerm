@@ -4,14 +4,34 @@
 
 const { createProxyAgent } = require('../lib/proxy-agent')
 
-function fetch (options) {
+function fetch (options = {}) {
   const rp = require('axios')
   rp.defaults.proxy = false
-  return rp(options)
+  const opts = { ...options }
+  // Client cannot send functions via postMessage; honor boolean flag here.
+  if (opts.acceptHttpError || opts.validateStatus === true) {
+    opts.validateStatus = () => true
+  }
+  delete opts.acceptHttpError
+  return rp(opts)
     .then((res) => {
-      return res.data
+      const data = res.data
+      // Keep HTTP status for callers that use acceptHttpError
+      if (data && typeof data === 'object' && !Array.isArray(data) && data.status == null) {
+        data.__httpStatus = res.status
+      }
+      return data
     })
     .catch(error => {
+      const resp = error && error.response
+      if (resp && resp.data && typeof resp.data === 'object') {
+        return {
+          ...resp.data,
+          __httpStatus: resp.status,
+          success: resp.data.success === true,
+          code: resp.data.code != null ? resp.data.code : resp.status
+        }
+      }
       return {
         error
       }

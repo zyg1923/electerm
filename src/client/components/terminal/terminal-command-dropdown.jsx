@@ -9,7 +9,7 @@ import {
   LoadingOutlined
 } from '@ant-design/icons'
 import { listLocalDirectory } from '../sftp/file-read'
-import { fileTypeMap } from '../../common/constants'
+import { fileTypeMap, isWin, terminalLocalType } from '../../common/constants'
 import {
   BUILTIN_COMMANDS,
   parsePathCommand,
@@ -18,6 +18,10 @@ import {
   resolveListDir,
   formatPathSuggestions
 } from '../../common/builtin-cmd-suggestions'
+import {
+  parseSlashCommandInput,
+  matchSlashQuickCommands
+} from '../../common/slash-commands'
 
 export default class TerminalCmdSuggestions extends Component {
   state = {
@@ -34,9 +38,15 @@ export default class TerminalCmdSuggestions extends Component {
   }
 
   _pathToken = 0
+  /** Esc / click-outside: stay closed until the user types again */
+  _userDismissed = false
 
   componentDidMount () {
     refsStatic.add('terminal-suggestions', this)
+  }
+
+  clearDismissed = () => {
+    this._userDismissed = false
   }
 
   componentDidUpdate (prevProps, prevState) {
@@ -129,7 +139,14 @@ export default class TerminalCmdSuggestions extends Component {
   }
 
   openSuggestions = (cursorPosition, cmd) => {
-    if (this.state.passwordMode) {
+    if (this._userDismissed || this.state.passwordMode) {
+      return
+    }
+    if (!cursorPosition || !cmd) {
+      return
+    }
+    // Progress lines (docker build/pull) are not command input
+    if (cmd.length > 240 || cmd.includes('=>') || /[\r\n]/.test(cmd)) {
       return
     }
     if (!this.state.showSuggestions) {
@@ -175,6 +192,7 @@ export default class TerminalCmdSuggestions extends Component {
   }
 
   openPasswordSuggestions = (cursorPosition) => {
+    this._userDismissed = false
     if (!this.state.showSuggestions) {
       document.addEventListener('click', this.handleClickOutside)
       document.addEventListener('keydown', this.handleKeyDown, true)
@@ -214,6 +232,7 @@ export default class TerminalCmdSuggestions extends Component {
   }
 
   closeSuggestions = () => {
+    this._userDismissed = true
     document.removeEventListener('click', this.handleClickOutside)
     document.removeEventListener('keydown', this.handleKeyDown, true)
     const {
@@ -262,7 +281,8 @@ export default class TerminalCmdSuggestions extends Component {
     }
     const len = suggestions.length
     const idx = Math.max(0, Math.min(this.state.selectedIndex, len - 1))
-    if (event.key === 'ArrowDown') {
+    // 需按住 Ctrl（Mac 为 Meta）再 ↑↓，避免抢走终端历史翻查
+    if (event.key === 'ArrowDown' && (event.ctrlKey || event.metaKey)) {
       event.preventDefault()
       event.stopPropagation()
       event.stopImmediatePropagation()
@@ -271,7 +291,7 @@ export default class TerminalCmdSuggestions extends Component {
       })
       return
     }
-    if (event.key === 'ArrowUp') {
+    if (event.key === 'ArrowUp' && (event.ctrlKey || event.metaKey)) {
       event.preventDefault()
       event.stopPropagation()
       event.stopImmediatePropagation()
@@ -402,16 +422,47 @@ export default class TerminalCmdSuggestions extends Component {
       return
     }
 
+    // Slash quick-command: clear `/name args` then run with those args
+    if (item.type === 'S' && item.qmId) {
+      const currentInput = terminal.getCurrentInput() || ''
+      const parsed = parseSlashCommandInput(currentInput)
+      const slashArgs = item.slashArgs != null
+        ? item.slashArgs
+        : (parsed?.args || '')
+      if (currentInput) {
+        try {
+          terminal.attachAddon._sendData('\b'.repeat(currentInput.length))
+        } catch (e) {
+          console.error('Failed to clear slash input:', e)
+        }
+      }
+      terminal.setCurrentInput('')
+      this.closeSuggestions()
+      // Slash picker: fill only — user presses Enter themselves to run
+      window.store.runQuickCommandItem(item.qmId, slashArgs, { inputOnly: true })
+      terminal.term.focus()
+      return
+    }
+
     const { command } = item
     // Read current input from buffer directly to avoid stale state
     // (onData fires before echo, so this.state.cmd may lag behind)
     const currentInput = terminal.getCurrentInput() || ''
-    let txt = ''
-    if (currentInput && command.startsWith(currentInput)) {
-      txt = command.slice(currentInput.length)
+    // NEVER "suffix-append" when command.startsWith(currentInput): if
+    // getCurrentInput() is short/stale (e.g. only "cat") while the line is
+    // already "cat /work/.../.envcat", slicing would send " /work/.../.env"
+    // and glue it onto the real line → "….envcat /work/.../.env".
+    const tab = window.store.currentTab || {}
+    const winLocal = isWin && (
+      tab.type === terminalLocalType ||
+      (!tab.host && !tab.authType && tab.type !== 'ssh')
+    )
+    let txt
+    if (winLocal) {
+      txt = (currentInput ? '\b'.repeat(currentInput.length) : '') + command
     } else {
-      const pre = '\b'.repeat(currentInput.length)
-      txt = pre + command
+      // Ctrl+U: kill whole readline line (bash/zsh), then type replacement
+      txt = '\x15' + command
     }
     terminal.attachAddon._sendData(txt)
     // Update the terminal's currentInput to reflect the full command
@@ -459,10 +510,18 @@ export default class TerminalCmdSuggestions extends Component {
   _suggestionsCacheKey = ''
 
   getSuggestions = () => {
-    // Memoize: only recompute when cmd, reverse, aiSuggestions, or props change
-    const { cmd, reverse, aiSuggestions, pathSuggestions } = this.state
+    // Memoize: only recompute when cmd, aiSuggestions, or props change
+    const { cmd, aiSuggestions, pathSuggestions } = this.state
     const { suggestions } = this.props
-    const cacheKey = cmd + '|' + reverse + '|' + (aiSuggestions?.length || 0) + '|' + (pathSuggestions?.length || 0) + '|' + (suggestions?.history?.length || 0) + '|' + (suggestions?.batch?.length || 0) + '|' + (suggestions?.quick?.length || 0)
+    const slashParsed = parseSlashCommandInput(cmd)
+    const slashItems = slashParsed
+      ? matchSlashQuickCommands(
+        slashParsed.query,
+        window.store.currentQuickCommands,
+        slashParsed.args
+      )
+      : []
+    const cacheKey = cmd + '|' + (aiSuggestions?.length || 0) + '|' + (pathSuggestions?.length || 0) + '|' + (suggestions?.history?.length || 0) + '|' + (suggestions?.batch?.length || 0) + '|' + (suggestions?.quick?.length || 0) + '|S' + slashItems.map(i => i.id + ':' + (i.slashArgs || '')).join(',')
     if (this._suggestionsCache && this._suggestionsCacheKey === cacheKey) {
       return this._suggestionsCache
     }
@@ -473,21 +532,29 @@ export default class TerminalCmdSuggestions extends Component {
       quick = []
     } = suggestions || {}
     const res = []
-    this.processCommands(pathSuggestions, 'P', uniqueCommands, res)
-    this.processCommands(history, 'H', uniqueCommands, res)
-    this.processCommands(BUILTIN_COMMANDS, 'C', uniqueCommands, res)
-    this.processCommands(quick, 'Q', uniqueCommands, res)
-    this.processCommands(batch, 'B', uniqueCommands, res)
-    aiSuggestions
-      .forEach(item => {
-        if (!uniqueCommands.has(item.command)) {
-          uniqueCommands.add(item.command)
-        }
-        res.push({
-          id: 'AI:' + item.command,
-          ...item
+    // Slash mode: prefer named quick commands (`/name args`) over prefix matches
+    if (slashParsed) {
+      for (const item of slashItems) {
+        uniqueCommands.add(item.id)
+        res.push(item)
+      }
+    } else {
+      this.processCommands(pathSuggestions, 'P', uniqueCommands, res)
+      this.processCommands(history, 'H', uniqueCommands, res)
+      this.processCommands(BUILTIN_COMMANDS, 'C', uniqueCommands, res)
+      this.processCommands(quick, 'Q', uniqueCommands, res)
+      this.processCommands(batch, 'B', uniqueCommands, res)
+      aiSuggestions
+        .forEach(item => {
+          if (!uniqueCommands.has(item.command)) {
+            uniqueCommands.add(item.command)
+          }
+          res.push({
+            id: 'AI:' + item.command,
+            ...item
+          })
         })
-      })
+    }
     const capped = res.slice(0, 50)
     this._suggestionsCache = capped
     this._suggestionsCacheKey = cacheKey
@@ -519,9 +586,15 @@ export default class TerminalCmdSuggestions extends Component {
 
   renderHint () {
     const lang = window.store?.config?.language || window.initLanguage || ''
-    const txt = String(lang).startsWith('zh')
-      ? '↑↓ 选择，Ctrl+回车 确认，Esc 关闭'
-      : '↑↓ select, Ctrl+Enter confirm, Esc close'
+    const zh = String(lang).startsWith('zh')
+    const slash = parseSlashCommandInput(this.state.cmd)
+    const txt = slash
+      ? (zh
+          ? '斜杠命令 · 可带参：/名称 参数… · Ctrl+↑↓ 选择，Ctrl+回车 填入（不执行）'
+          : 'Slash · /name args… · Ctrl+↑↓ select, Ctrl+Enter fill (no run)')
+      : (zh
+          ? 'Ctrl+↑↓ 选择，Ctrl+回车 确认，Esc 关闭'
+          : 'Ctrl+↑↓ select, Ctrl+Enter confirm, Esc close')
     return (
       <div className='terminal-suggestions-hint'>
         {txt}
@@ -531,8 +604,13 @@ export default class TerminalCmdSuggestions extends Component {
 
   renderSticky (pos) {
     const {
-      reverse
+      reverse,
+      cmd
     } = this.state
+    // Slash quick-command mode does not use AI suggestions
+    if (parseSlashCommandInput(cmd) !== null) {
+      return null
+    }
     if (isAIDisabled()) {
       return null
     }

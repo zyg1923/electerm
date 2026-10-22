@@ -5,6 +5,7 @@
 import { useState } from 'react'
 import { auto } from 'manate/react'
 import TreeList from '../tree-list/tree-list'
+import { refsStatic, closeAddMenus } from '../common/ref'
 
 export default auto(function BookmarkSelect (props) {
   const { store, from, autoFocus } = props
@@ -26,6 +27,8 @@ export default auto(function BookmarkSelect (props) {
       store.setOpenedSideBar('')
     }
     store.onSelectBookmark(item.id)
+    refsStatic.get('menu-btn')?.closeMenu?.()
+    closeAddMenus()
   }
   const base = {
     bookmarks: bookmarks || [],

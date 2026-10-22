@@ -9,7 +9,7 @@ export default [
   'iso-2022-jp',
   'shift-jis',
   'euc-kr',
-  'iso-2022-kr',
+  // iso-2022-kr is rejected by Chromium TextDecoder and used to lock the picker
   'utf-16be',
   'utf-16le',
   'ibm866',

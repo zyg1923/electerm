@@ -42,6 +42,9 @@ export default class ContextMenu extends PureComponent {
     if (func) {
       menu[func]()
     }
+    if (!item.noCloseMenu && !item.noAutoClose && !item.submenu) {
+      menu.closeMenu?.()
+    }
   }
 
   renderSubText = (subText) => {

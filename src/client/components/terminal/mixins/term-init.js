@@ -52,7 +52,9 @@ export const initMixin = {
     })
     term.onScroll(() => {
       this.syncFollowFromViewport()
+      this.scheduleLineNumbersRefresh?.()
     })
+    this.bindLineNumbers?.(term)
     this.bindClearHistoryWheel(term)
     this.bindLineSelect(term)
     this.bindKeepScrollbackOnClear(term)
@@ -74,11 +76,12 @@ export const initMixin = {
     this.cmdAddon = new CommandTrackerAddon()
     const SerializeAddon = await loadSerializeAddon()
     this.serializeAddon = new SerializeAddon()
-  this.cmdAddon.onCommandExecuted((cmd) => {
+    this.cmdAddon.onCommandExecuted((cmd) => {
       if (cmd && cmd.trim()) {
         window.store.addCmdHistory(cmd.trim())
       }
       this.maybeInterceptVi?.(cmd)
+      this.followCdCommand?.(cmd)
     })
     this.cmdAddon.onCwdChanged((cwd) => {
       this.setCwd(cwd)

@@ -12,6 +12,7 @@ import { removeClass } from '../../common/class'
 import { beginSlideSelect, blockSlideDrag, consumeSuppressClick } from './slide-select'
 import resolve, { osResolve, normalizeWinLocalPath } from '../../common/resolve'
 import { typeMap } from '../../common/constants'
+import { SPEED_IDLE_MS, nameHitsQuery, handleSpeedKey } from './speed-search'
 
 const fileItemCls = 'sftp-item'
 const onDragCls = 'sftp-ondrag'
@@ -19,6 +20,10 @@ const onDragOverCls = 'sftp-dragover'
 const onMultiDragCls = 'sftp-dragover-multi'
 
 export default class FileTreeTable extends Component {
+  state = {
+    speedQuery: ''
+  }
+
   containerRef = createRef()
 
   onDragOver = e => {
@@ -93,8 +98,47 @@ export default class FileTreeTable extends Component {
     })
   }
 
+  componentWillUnmount () {
+    clearTimeout(this.speedTimer)
+  }
+
+  componentDidUpdate (_prevProps, prevState) {
+    const query = this.state.speedQuery
+    if (!query || query === prevState.speedQuery) {
+      return
+    }
+    const hit = this.containerRef.current?.querySelector('.sftp-speed-hit')
+    hit?.scrollIntoView({ block: 'nearest' })
+  }
+
   setClickFileId = (id) => {
     this.currentFileId = id
+  }
+
+  setSpeedQuery = (speedQuery) => {
+    clearTimeout(this.speedTimer)
+    this.setState({ speedQuery })
+    if (speedQuery) {
+      this.speedTimer = setTimeout(() => {
+        this.setState({ speedQuery: '' })
+      }, SPEED_IDLE_MS)
+    }
+  }
+
+  nameHitsQuery = (item, query) => {
+    return nameHitsQuery(item, query)
+  }
+
+  onSpeedKey = (e) => {
+    handleSpeedKey(e, this.state.speedQuery, this.setSpeedQuery)
+  }
+
+  onTreeMouseDown = (event) => {
+    const el = this.containerRef.current
+    if (el && document.activeElement !== el) {
+      el.focus({ preventScroll: true })
+    }
+    beginSlideSelect(this, event)
   }
 
   getClickedFile = () => {
@@ -135,8 +179,31 @@ export default class FileTreeTable extends Component {
   }
 
   handleDropdownOpenChange = (open) => {
+    this.contextMenuOpen = open
     if (open) {
       this.forceUpdate()
+    }
+  }
+
+  refreshContextMenu = () => {
+    if (this.contextMenuOpen) {
+      this.forceUpdate()
+    }
+  }
+
+  handleMenuOpenChange = (openKeys) => {
+    const inst = this.getClickedFile()
+    if (!inst?.ensureHierarchyLoaded) {
+      return
+    }
+    for (const key of openKeys || []) {
+      if (key === 'hierarchy-submenu') {
+        inst.ensureHierarchyLoaded(inst.getHierarchyRootPath())
+      } else if (key.startsWith('hierarchy-submenu:')) {
+        inst.ensureHierarchyLoaded(
+          decodeURIComponent(key.slice('hierarchy-submenu:'.length))
+        )
+      }
     }
   }
 
@@ -148,11 +215,31 @@ export default class FileTreeTable extends Component {
   }
 
   onContextMenuFile = ({ key }) => {
-    if (key === 'more-submenu' || key === 'new-submenu') {
+    if (
+      key === 'more-submenu' ||
+      key === 'new-submenu' ||
+      key === 'hierarchy-submenu' ||
+      key.startsWith('hierarchy-submenu:') ||
+      key.startsWith('hierarchy-loading:') ||
+      key.startsWith('hierarchy-empty:')
+    ) {
       return
     }
     const inst = this.getClickedFile()
-    if (inst && typeof inst[key] === 'function') {
+    if (!inst) {
+      return
+    }
+    if (key.startsWith('hierarchyOpen:')) {
+      const dirPath = decodeURIComponent(key.slice('hierarchyOpen:'.length))
+      inst.openHierarchyPath?.(dirPath)
+      return
+    }
+    if (key.startsWith('hierarchyFile:')) {
+      const filePath = decodeURIComponent(key.slice('hierarchyFile:'.length))
+      inst.openHierarchyFile?.(filePath)
+      return
+    }
+    if (typeof inst[key] === 'function') {
       inst[key]()
     }
   }
@@ -183,6 +270,7 @@ export default class FileTreeTable extends Component {
       (item.id && this.props.loadingMap[item.id]) ||
       (path && this.props.loadingMap[path])
     )
+    const query = this.state.speedQuery
     const fileProps = {
       ...this.props.getFileProps(item, type),
       cls,
@@ -190,8 +278,11 @@ export default class FileTreeTable extends Component {
       treeLevel: level,
       treeExpanded,
       treeLoading,
+      speedQuery: query,
+      speedHit: this.nameHitsQuery(item, query),
       onToggleTree: this.props.onToggleTree,
-      setClickFileId: this.setClickFileId
+      setClickFileId: this.setClickFileId,
+      refreshContextMenu: this.refreshContextMenu
     }
     return (
       <FileSection
@@ -243,6 +334,7 @@ export default class FileTreeTable extends Component {
 
   render () {
     const { fileList, height, type } = this.props
+    const { speedQuery } = this.state
     const extra = this.props.sshSftpSplitView ? 118 : 194
     const containerHeight = Math.max(80, (height || 400) - extra)
     const props = {
@@ -251,27 +343,31 @@ export default class FileTreeTable extends Component {
       style: {
         height: containerHeight
       },
+      tabIndex: 0,
       draggable: false,
       onClick: this.handleClick,
       onDoubleClick: this.handleDoubleClick,
+      onKeyDown: this.onSpeedKey,
       onDragOver: this.onDragOver,
       onDragEnter: this.onDragEnter,
       onDragLeave: this.onDragLeave,
       onDrop: this.onDrop,
       onDragEnd: this.onDragEnd,
-      onMouseDown: (event) => beginSlideSelect(this, event),
+      onMouseDown: this.onTreeMouseDown,
       onDragStartCapture: (event) => blockSlideDrag(this, event)
     }
     const ddProps = {
       menu: {
         items: this.renderContextMenuFile(),
-        onClick: this.onContextMenuFile
+        onClick: this.onContextMenuFile,
+        onOpenChange: this.handleMenuOpenChange,
+        subMenuOpenDelay: 0.15
       },
       trigger: ['contextMenu'],
       onOpenChange: this.handleDropdownOpenChange
     }
     return (
-      <div className={classnames('sftp-table sftp-tree relative')}>
+      <div className={classnames('sftp-table sftp-tree relative', { 'sftp-speed-on': !!speedQuery })}>
         <Dropdown {...ddProps}>
           <div
             {...props}
@@ -289,6 +385,11 @@ export default class FileTreeTable extends Component {
             {this.renderBranch(fileList, 0)}
           </div>
         </Dropdown>
+        {
+          speedQuery
+            ? <div className='sftp-speed-pop'>{speedQuery}</div>
+            : null
+        }
       </div>
     )
   }

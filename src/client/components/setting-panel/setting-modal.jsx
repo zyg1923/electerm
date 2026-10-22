@@ -224,7 +224,7 @@ export default auto(function SettingModalWrap (props) {
               transferHistory={transferHistory || []}
               tick={
                 queue.map(item => {
-                  return `${item.id}:${item.percent || 0}:${item.speed || ''}:${item.size || 0}:${item.transferred || 0}:${item.pausing ? 1 : 0}:${item.inited ? 1 : 0}:${item.waitingConfirm ? 1 : 0}:${item.error || ''}`
+                  return `${item.id}:${item.percent || 0}:${item.speed || ''}:${item.size || 0}:${item.transferred || 0}:${item.pausing ? 1 : 0}:${item.inited ? 1 : 0}:${item.waitingConfirm ? 1 : 0}:${item.error || ''}:${item.transferSliceLabel || ''}:${item.toPath || ''}:${item.toPathReal || ''}:${item.toName || ''}:${(item.threadSpeeds || []).map(t => t.speed || t.speedBps || 0).join(',')}`
                 }).join('|') +
                 '#' +
                 (transferHistory || [])

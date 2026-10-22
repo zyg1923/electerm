@@ -10,6 +10,7 @@ import { execCmd } from '../terminal/terminal-apis'
 import { parseViCommand } from './ops-vi'
 import PathField from './path-field'
 import { findMatchIndexes, clampHit, renderHighlighted, matchLabel } from './ops-find'
+import { getItem, setItem } from '../../common/safe-local-storage'
 
 export { parseViCommand }
 
@@ -86,7 +87,7 @@ export default auto(function OpsFileEditorModal () {
   const redoRef = useRef([])
   const textRef = useRef(text)
   textRef.current = text
-  const [backup, setBackup] = useState(() => window.localStorage.getItem('electerm-ops-file-backup') !== '0')
+  const [backup, setBackup] = useState(() => getItem('electerm-ops-file-backup') !== '0')
 
   function remember (next) {
     const prev = textRef.current
@@ -132,7 +133,7 @@ export default auto(function OpsFileEditorModal () {
 
   function setBackupPersist (value) {
     setBackup(value)
-    window.localStorage.setItem('electerm-ops-file-backup', value ? '1' : '0')
+    setItem('electerm-ops-file-backup', value ? '1' : '0')
   }
 
   useEffect(() => {
@@ -277,19 +278,31 @@ export default auto(function OpsFileEditorModal () {
     setVisible(false)
   }
 
-  function selectAt (index, len) {
+  const editorFont = 'Maple Mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'
+
+  /**
+   * Scroll match into view; optionally move textarea selection.
+   * Typing in the search box must NOT focus the textarea or the input loses caret.
+   */
+  function selectAt (index, len, { focus = true } = {}) {
     const el = textareaEl()
     const width = len == null ? findText.length : len
     if (!el || index < 0 || !width) {
       return
     }
     const end = index + width
-    el.focus()
-    el.setSelectionRange(index, end)
+    if (focus) {
+      el.focus()
+      try {
+        el.setSelectionRange(index, end)
+      } catch (e) {}
+    }
     const before = text.slice(0, index)
     const line = before.split('\n').length - 1
-    const lineHeight = 20
-    el.scrollTop = Math.max(0, line * lineHeight - el.clientHeight / 3)
+    const style = window.getComputedStyle(el)
+    const lineHeight = parseFloat(style.lineHeight) || (parseFloat(style.fontSize) || 13) * 1.5715
+    const nextTop = Math.max(0, line * lineHeight - el.clientHeight / 3)
+    el.scrollTop = nextTop
     if (hlRef.current) {
       hlRef.current.scrollTop = el.scrollTop
       hlRef.current.scrollLeft = el.scrollLeft
@@ -307,7 +320,7 @@ export default auto(function OpsFileEditorModal () {
       ? (cur - 1 + list.length) % list.length
       : (cur + 1) % list.length
     setHit(next)
-    selectAt(list[next])
+    selectAt(list[next], findText.length, { focus: true })
   }
 
   function findNext (backward) {
@@ -428,10 +441,12 @@ export default auto(function OpsFileEditorModal () {
       setReplaceOn(false)
       setHit(0)
       const opened = findMatchIndexes(text, findText)
-      if (opened.length) {
-        requestAnimationFrame(() => selectAt(opened[0], findText.length))
-      }
-      requestAnimationFrame(() => findRef.current?.focus?.())
+      requestAnimationFrame(() => {
+        if (opened.length && findText) {
+          selectAt(opened[0], findText.length, { focus: false })
+        }
+        findRef.current?.focus?.()
+      })
       return
     }
     if (ctrl && !e.shiftKey && !e.altKey && key === 'r') {
@@ -544,7 +559,10 @@ export default auto(function OpsFileEditorModal () {
                     setHit(0)
                     const list = findMatchIndexes(text, value)
                     if (list.length) {
-                      requestAnimationFrame(() => selectAt(list[0], value.length))
+                      // scroll highlight only — keep caret in the search input
+                      requestAnimationFrame(() => {
+                        selectAt(list[0], value.length, { focus: false })
+                      })
                     }
                   }}
                   onPressEnter={() => findNext(false)}
@@ -580,7 +598,12 @@ export default auto(function OpsFileEditorModal () {
           {
             findOn && findText
               ? (
-                <pre ref={hlRef} className='ops-editor-hl' aria-hidden='true'>
+                <pre
+                  ref={hlRef}
+                  className='ops-editor-hl'
+                  aria-hidden='true'
+                  style={{ fontFamily: editorFont }}
+                >
                   {renderHighlighted(text, findText, hit)}
                   {'\n'}
                 </pre>
@@ -601,7 +624,7 @@ export default auto(function OpsFileEditorModal () {
             autoSize={{ minRows: 18, maxRows: 28 }}
             disabled={loading}
             readOnly={readonly}
-            style={{ fontFamily: 'Maple Mono, monospace', fontSize: 13 }}
+            style={{ fontFamily: editorFont, fontSize: 13, lineHeight: 1.5715 }}
           />
         </div>
       </div>

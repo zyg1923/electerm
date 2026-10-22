@@ -2,18 +2,58 @@
  * Transfer queue and history. Same drawer as settings, without the settings tabs.
  */
 
-import { useState } from 'react'
-import { Button, Dropdown, Modal, Progress, Space, Table, Tooltip } from 'antd'
+import { createElement, useEffect, useMemo, useRef, useState } from 'react'
+import { Button, Dropdown, Input, Modal as AntModal, Pagination, Progress, Space, Table, Tooltip } from 'antd'
 import copy from 'json-deep-copy'
 import uid from '../../common/uid'
 import newTerm from '../../common/new-terminal'
 import { refs, refsStatic } from '../common/ref'
 import message from '../common/message'
 import time from '../../common/time'
-import { formatBytes, formatBytesPair } from '../../common/byte-format'
+import { formatBytes, formatBytesPair, formatSpeed } from '../../common/byte-format'
+import { formatTransferSliceInfo, getDefaultDownloadDir } from '../../common/transfer-chunk'
 import { statusMap, fileActions, paneMap } from '../../common/constants'
 import { getFolderFromFilePath } from '../sftp/file-read'
+import resolve from '../../common/resolve'
+import { chooseSaveDirectory } from '../../common/choose-save-folder'
+import { isLocalDirAvailable, checkDestExists } from '../../common/transfer-dest-guard'
+import Modal from '../common/modal'
 import './transfer-history.styl'
+
+const TABLE_SCROLL_X_DEFAULT = 2200
+
+function ResizableTitle (props) {
+  const { onResize, width, children, ...rest } = props
+  if (!width || !onResize) {
+    return <th {...rest}>{children}</th>
+  }
+  return (
+    <th {...rest} style={{ ...(rest.style || {}), position: 'relative', width }}>
+      {children}
+      <span
+        className='transfer-col-resize'
+        onClick={(e) => e.stopPropagation()}
+        onMouseDown={(e) => {
+          e.preventDefault()
+          e.stopPropagation()
+          const startX = e.clientX
+          const startW = width
+          const move = (ev) => {
+            onResize(Math.max(56, startW + ev.clientX - startX))
+          }
+          const up = () => {
+            window.removeEventListener('mousemove', move)
+            window.removeEventListener('mouseup', up)
+            document.body.classList.remove('transfer-col-resizing')
+          }
+          document.body.classList.add('transfer-col-resizing')
+          window.addEventListener('mousemove', move)
+          window.addEventListener('mouseup', up)
+        }}
+      />
+    </th>
+  )
+}
 
 const e = window.translate
 
@@ -129,6 +169,187 @@ function resolveToName (row) {
 
 function queueUpdate (id, update) {
   refsStatic.get('transfer-queue')?.addToQueue('update', id, update)
+}
+
+/** Replace the queue item immediately so the transfer table repaints. */
+function queueUpdateNow (id, update) {
+  const list = window.store?.fileTransfers
+  if (!Array.isArray(list)) {
+    return
+  }
+  const index = list.findIndex(t => t.id === id)
+  if (index < 0) {
+    return
+  }
+  const next = list.slice()
+  next[index] = { ...list[index], ...update }
+  window.store.fileTransfers = next
+}
+
+/** Destination editable before real transfer bytes start. */
+function canEditTransferPath (item) {
+  if (!item?.id || isArchiveHistory(item)) {
+    return false
+  }
+  if (item.error) {
+    return false
+  }
+  const transferred = Number(item.transferred) || 0
+  // Not started / still waiting
+  if (!item.inited) {
+    return true
+  }
+  // Paused or waiting confirm with nothing written yet
+  if (transferred === 0 && (item.pausing || item.waitingConfirm)) {
+    return true
+  }
+  return false
+}
+
+function joinDestPath (dir, name, isRemote) {
+  const fileName = name || 'file'
+  if (!dir) {
+    return fileName
+  }
+  if (isRemote) {
+    const base = String(dir).replace(/\/+$/, '') || '/'
+    return base === '/' ? `/${fileName}` : `${base}/${fileName}`
+  }
+  try {
+    return resolve(dir, fileName)
+  } catch (e) {
+    const sep = window.pre?.sep || '\\'
+    return String(dir).replace(/[\\/]+$/, '') + sep + fileName
+  }
+}
+
+function promptRemoteDirectory (initial) {
+  return new Promise((resolvePromise) => {
+    let settled = false
+    let val = initial || '/'
+    const finish = (v) => {
+      if (settled) {
+        return
+      }
+      settled = true
+      resolvePromise(v)
+    }
+    AntModal.confirm({
+      title: '修改远程目标目录',
+      content: (
+        <Input
+          defaultValue={val}
+          autoFocus
+          placeholder='/path/to/dir'
+          onChange={e => { val = e.target.value }}
+        />
+      ),
+      okText: '确定',
+      cancelText: '取消',
+      onOk: () => {
+        const next = String(val || '').trim()
+        if (!next) {
+          message.warning('请输入远程目录')
+          return Promise.reject(new Error('empty'))
+        }
+        finish(next)
+      },
+      onCancel: () => finish(null)
+    })
+  })
+}
+
+/**
+ * Change destination directory for not-started queue items.
+ * Local dest → folder picker; remote dest → path input.
+ */
+async function editTransferDest (items) {
+  const editable = (items || []).filter(canEditTransferPath)
+  if (!editable.length) {
+    message.warning('只能修改尚未开始传输的任务')
+    return
+  }
+  const localItems = editable.filter(i => i.typeTo === 'local')
+  const remoteItems = editable.filter(i => i.typeTo === 'remote')
+
+  if (localItems.length) {
+    const sample = localItems[0]
+    const cur = getFolderFromFilePath(sample.toPathReal || sample.toPath || '', false)
+    const dir = await chooseSaveDirectory({
+      title: localItems.length > 1
+        ? `选择目标文件夹（${localItems.length} 个文件）`
+        : '选择目标文件夹',
+      message: '选择目标文件夹',
+      defaultPath: cur.path || getDefaultDownloadDir() || undefined
+    })
+    if (!dir) {
+      return
+    }
+    const dirOk = await isLocalDirAvailable(dir)
+    if (!dirOk) {
+      message.warning(createElement(
+        'span',
+        null,
+        `所选文件夹不可用：${dir}。`,
+        createElement(
+          'a',
+          {
+            className: 'transfer-toast-link',
+            href: '#',
+            onClick: (e) => {
+              e.preventDefault()
+              window.store.openDownloadPathSetting?.()
+            }
+          },
+          '前往设置'
+        )
+      ), 6)
+      return
+    }
+    let conflictCount = 0
+    for (const item of localItems) {
+      const name = resolveToName(item)
+      const toPath = joinDestPath(dir, name === '-' ? pathBasename(item.toPath) : name, false)
+      const exists = await checkDestExists({ ...item, toPath, typeTo: 'local' })
+      const patch = {
+        toPath,
+        toPathReal: toPath,
+        toName: pathBasename(toPath)
+      }
+      if (exists) {
+        conflictCount += 1
+        // Clear prior policy so start-time conflict modal asks again
+        patch.resolvePolicy = ''
+      }
+      queueUpdateNow(item.id, patch)
+    }
+    message.success(
+      conflictCount
+        ? `已更新 ${localItems.length} 个本机目标路径（其中 ${conflictCount} 个目标已存在，开始传输时会确认是否覆盖）`
+        : `已更新 ${localItems.length} 个本机目标路径`
+    )
+  }
+
+  if (remoteItems.length && !localItems.length) {
+    const sample = remoteItems[0]
+    const cur = getFolderFromFilePath(sample.toPathReal || sample.toPath || '', true)
+    const dir = await promptRemoteDirectory(cur.path || '/')
+    if (!dir) {
+      return
+    }
+    remoteItems.forEach(item => {
+      const name = resolveToName(item)
+      const toPath = joinDestPath(dir, name === '-' ? pathBasename(item.toPath) : name, true)
+      queueUpdateNow(item.id, {
+        toPath,
+        toPathReal: toPath,
+        toName: pathBasename(toPath)
+      })
+    })
+    message.success(`已更新 ${remoteItems.length} 个远程目标路径`)
+  } else if (remoteItems.length && localItems.length) {
+    message.info('已改本机目标；远程目标请单独选中后再改')
+  }
 }
 
 function queueDelete (id) {
@@ -325,8 +546,13 @@ function openTransferSide (item, side) {
 
   if (!isRemote) {
     const target = full || dir
-    if (window.pre?.showItemInFolder) {
-      window.pre.showItemInFolder(target)
+    let opened = false
+    try {
+      opened = !!window.pre?.showItemInFolder?.(target)
+    } catch (e) {
+      opened = false
+    }
+    if (opened) {
       message.info('已在资源管理器中打开本地目录')
       return
     }
@@ -334,9 +560,10 @@ function openTransferSide (item, side) {
     let tabId = findTabForOpenPath(item) || store.activeTabId
     if (tabId && activateFileManager(tabId)) {
       jumpSftpPath(tabId, 'local', dir)
+      message.info('已跳转到本地文件面板')
       return
     }
-    message.error('无法打开本地目录')
+    message.error('无法打开本地目录（路径可能不存在）')
     return
   }
 
@@ -463,7 +690,9 @@ function liveRow (item) {
     transferred: Number(item.transferred) || 0,
     leftTime: item.leftTime || '',
     leftTimeInt: Number(item.leftTimeInt) || 0,
-    etaTime: Number(item.etaTime) || 0
+    etaTime: Number(item.etaTime) || 0,
+    threadSpeeds: Array.isArray(item.threadSpeeds) ? item.threadSpeeds : [],
+    threadBytes: Array.isArray(item.threadBytes) ? item.threadBytes : []
   }
 }
 
@@ -509,15 +738,25 @@ function renderPathLink (row, side) {
   )
 }
 
-function sharedColumns (kind) {
+function sharedColumns (kind, colWidths = {}, onColResize) {
+  const w = (key, def) => (Number(colWidths[key]) > 0 ? Number(colWidths[key]) : def)
+  const resize = (key) => (next) => onColResize?.(key, next)
+  const head = (key, defWidth) => ({
+    width: w(key, defWidth),
+    onHeaderCell: () => ({
+      width: w(key, defWidth),
+      onResize: resize(key)
+    })
+  })
   return [
-    { title: '开始', dataIndex: 'startTime', width: 168, render: formatWhen },
-    { title: '结束', dataIndex: 'finishTime', width: 168, render: formatWhen },
-    { title: '发送机器', width: 140, ellipsis: true, render: (_, row) => machineLabel(row, 'from') },
-    { title: '目标机器', width: 140, ellipsis: true, render: (_, row) => machineLabel(row, 'to') },
+    { key: 'startTime', title: '开始', dataIndex: 'startTime', ...head('startTime', 168), render: formatWhen },
+    { key: 'finishTime', title: '结束', dataIndex: 'finishTime', ...head('finishTime', 168), render: formatWhen },
+    { key: 'fromMachine', title: '发送机器', ...head('fromMachine', 140), ellipsis: true, render: (_, row) => machineLabel(row, 'from') },
+    { key: 'toMachine', title: '目标机器', ...head('toMachine', 140), ellipsis: true, render: (_, row) => machineLabel(row, 'to') },
     {
+      key: 'fromName',
       title: '文件名',
-      width: 160,
+      ...head('fromName', 160),
       ellipsis: true,
       render: (_, row) => {
         const label = archiveOpLabel(row)
@@ -540,8 +779,9 @@ function sharedColumns (kind) {
       }
     },
     {
+      key: 'toName',
       title: '目标文件名',
-      width: 160,
+      ...head('toName', 160),
       ellipsis: true,
       render: (_, row) => {
         const name = resolveToName(row)
@@ -553,30 +793,54 @@ function sharedColumns (kind) {
       }
     },
     {
+      key: 'fromPath',
       title: '源路径',
       dataIndex: 'fromPath',
+      ...head('fromPath', 220),
       ellipsis: true,
       render: (_, row) => renderPathLink(row, 'from')
     },
     {
+      key: 'toPath',
       title: '目标路径',
       dataIndex: 'toPath',
+      ...head('toPath', 220),
       ellipsis: true,
       render: (_, row) => renderPathLink(row, 'to')
     },
     {
+      key: 'size',
       title: '大小',
-      width: 100,
+      ...head('size', 100),
       render: (_, row) => formatSize(rowSize(row))
     },
     {
+      key: 'slice',
+      title: '分片',
+      ...head('slice', 110),
+      ellipsis: true,
+      render: (_, row) => {
+        if (isArchiveHistory(row) || row.fromFile?.isDirectory) {
+          return '-'
+        }
+        const text = formatTransferSliceInfo(row)
+        return (
+          <Tooltip title={text === '-' ? '未记录分片参数（改设置后新传的任务会显示）' : `分片大小 × 分段并发：${text}`}>
+            <span>{text}</span>
+          </Tooltip>
+        )
+      }
+    },
+    {
+      key: 'progressBytes',
       title: '已传/总量',
-      width: 130,
+      ...head('progressBytes', 130),
       render: (_, row) => (isArchiveHistory(row) ? '-' : formatProgress(row))
     },
     {
+      key: 'percent',
       title: '进度',
-      width: 120,
+      ...head('percent', 120),
       render: (_, row) => {
         let percent = Number(row.percent) || 0
         if (kind === 'history') {
@@ -601,10 +865,33 @@ function sharedColumns (kind) {
         )
       }
     },
-    { title: '速度', dataIndex: 'speed', width: 100, render: (v) => v || '-' },
     {
+      key: 'speed',
+      title: '速度',
+      dataIndex: 'speed',
+      ...head('speed', 110),
+      render: (v, row) => {
+        let speed = v
+        if (kind === 'queue' && queueStatus(row) !== '进行中') {
+          speed = '-'
+        } else if (kind === 'queue' && (Date.now() - (Number(row.speedAt) || 0)) > 1500) {
+          speed = '0B/s'
+        }
+        const n = Array.isArray(row.threadSpeeds) ? row.threadSpeeds.length : 0
+        const tip = n > 1
+          ? `总速度 ${speed || '-'}（右键可看 ${n} 个线程明细）`
+          : (speed || '-')
+        return (
+          <Tooltip title={tip}>
+            <span className={n > 1 ? 'transfer-speed-cell' : undefined}>{speed || '-'}</span>
+          </Tooltip>
+        )
+      }
+    },
+    {
+      key: 'leftTime',
       title: '预估剩余',
-      width: 100,
+      ...head('leftTime', 100),
       render: (_, row) => {
         if (kind === 'history') {
           return '-'
@@ -616,13 +903,15 @@ function sharedColumns (kind) {
       }
     },
     {
+      key: 'etaEnd',
       title: '预估结束',
-      width: 168,
+      ...head('etaEnd', 168),
       render: (_, row) => (kind === 'history' ? (row.finishTime ? formatWhen(row.finishTime) : '-') : formatEta(row))
     },
     {
+      key: 'status',
       title: '状态',
-      width: 80,
+      ...head('status', 80),
       render: (_, row) => (kind === 'history' ? historyStatus(row) : queueStatus(row))
     }
   ]
@@ -650,14 +939,250 @@ function removeQueueItems (items) {
   })
 }
 
+function resolveLiveTransfer (item) {
+  if (!item?.id) {
+    return item
+  }
+  const q = window.store?.fileTransfers || []
+  const live = q.find(t => t.id === item.id)
+  if (live) {
+    return live
+  }
+  const h = window.store?.transferHistory || []
+  return h.find(t => t.id === item.id) || item
+}
+
+function threadEta (t, bps) {
+  const size = Number(t.size) || 0
+  const done = Number(t.transferred) || 0
+  const speed = Number(bps) || 0
+  if (t.status === '完成' || (size > 0 && done >= size)) {
+    return { left: '0s', end: time(Date.now()) }
+  }
+  if (!speed || size <= done) {
+    return { left: '-', end: '-' }
+  }
+  const ms = ((size - done) / speed) * 1000
+  if (ms < 1000) {
+    return { left: '<1s', end: time(Date.now() + ms) }
+  }
+  return { left: formatDuration(ms), end: time(Date.now() + ms) }
+}
+
+function fileRunStatus (live) {
+  if (!live?.id) {
+    return ''
+  }
+  const q = window.store?.fileTransfers || []
+  if (q.some(t => t.id === live.id)) {
+    return queueStatus(live)
+  }
+  return historyStatus(live)
+}
+
+function buildThreadSpeedContent (item) {
+  const live = resolveLiveTransfer(item) || item
+  const threads = Array.isArray(live.threadSpeeds) ? live.threadSpeeds.filter(Boolean) : []
+  const run = fileRunStatus(live)
+  const active = run === '进行中'
+  const fresh = active && (Date.now() - (Number(live.speedAt) || 0)) < 1500
+  const shownThreads = threads.map(t => {
+    const speedBps = fresh ? (Number(t.speedBps) || 0) : 0
+    let status = t.status || '进行中'
+    if (!active) {
+      status = run || status
+    } else if (status === '完成') {
+      status = '完成'
+    }
+    return {
+      ...t,
+      speedBps,
+      speed: speedBps > 0 ? formatSpeed(speedBps) : '0B/s',
+      status
+    }
+  })
+  const totalBps = shownThreads.reduce((sum, t) => sum + (Number(t.speedBps) || 0), 0)
+  const total = fresh ? formatSpeed(totalBps) : '0B/s'
+  return (
+    <div className='transfer-thread-speed-modal'>
+      <div className='pd1b transfer-thread-speed-meta'>文件总速度：{total} · {formatTransferSliceInfo(live)} · {run || '-'} · Esc 关闭</div>
+      <div className='pd1b font12 transfer-thread-speed-meta' style={{ opacity: 0.75 }}>
+        速度按最近 1 秒实际传了多少字节计算，各线程相加等于文件总速度。暂停或停止后速度归零，状态与队列一致。
+      </div>
+      {
+        shownThreads.length
+          ? (
+            <div className='transfer-thread-speed-scroll'>
+              <table className='transfer-thread-speed-table'>
+                <thead>
+                  <tr>
+                    <th>线程</th>
+                    <th>分片</th>
+                    <th>已完成</th>
+                    <th>大小</th>
+                    <th>已传/总量</th>
+                    <th>进度</th>
+                    <th>速度</th>
+                    <th>预估剩余</th>
+                    <th>预估结束</th>
+                    <th>状态</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {
+                    shownThreads.map(t => {
+                      const eta = active ? threadEta(t, t.speedBps) : { left: '-', end: '-' }
+                      const size = Number(t.size) || 0
+                      const transferredNow = Number(t.transferred) || 0
+                      const percent = size > 0
+                        ? Math.min(100, Math.floor(transferredNow * 100 / size))
+                        : (Number(t.percent) || 0)
+                      const finished = Array.isArray(t.doneChunks) ? t.doneChunks : []
+                      const doneLabel = finished.length
+                        ? finished.map(c => `#${c.chunkNo}`).join(' ')
+                        : ''
+                      return (
+                        <tr key={t.id}>
+                          <td>#{t.id}</td>
+                          <td>{t.chunkNo ? `#${t.chunkNo}` : '-'}</td>
+                          <td title={doneLabel}>
+                            {
+                              finished.length
+                                ? `${finished.length}片 ${formatBytes(Number(t.doneBytes) || 0)}`
+                                : '-'
+                            }
+                            {
+                              doneLabel
+                                ? <div className='transfer-thread-done'>{doneLabel}</div>
+                                : null
+                            }
+                          </td>
+                          <td>{size > 0 ? formatBytes(size) : '-'}</td>
+                          <td>{size > 0 ? `${formatBytes(transferredNow)}/${formatBytes(size)}` : '-'}</td>
+                          <td>
+                            <Tooltip title={`${percent}%`}>
+                              <span className='transfer-thread-progress'>
+                                <Progress
+                                  percent={percent}
+                                  size='small'
+                                  status={
+                                    t.status === '失败' || t.status === '错误'
+                                      ? 'exception'
+                                      : (t.status === '完成' ? undefined : (active ? 'active' : undefined))
+                                  }
+                                />
+                              </span>
+                            </Tooltip>
+                          </td>
+                          <td>{t.speed}</td>
+                          <td>{eta.left}</td>
+                          <td>{eta.end}</td>
+                          <td>{t.status || '进行中'}</td>
+                        </tr>
+                      )
+                    })
+                  }
+                </tbody>
+              </table>
+            </div>
+            )
+          : <div className='pd1y'>暂无线程明细（重启应用后再传才会有各线程数据）</div>
+      }
+    </div>
+  )
+}
+
+function formatDuration (ms) {
+  if (!Number.isFinite(ms) || ms < 0) return '-'
+  const s = Math.floor(ms / 1000)
+  if (s < 60) return s + 's'
+  const m = Math.floor(s / 60)
+  const rs = s % 60
+  if (m < 60) return `${m}m ${String(rs).padStart(2, '0')}s`
+  const h = Math.floor(m / 60)
+  return `${h}h ${m % 60}m`
+}
+
+function showThreadSpeeds (item) {
+  const title = `线程速度 — ${resolveFromName(resolveLiveTransfer(item) || item) || '传输'}`
+  let timer = null
+  const stop = () => {
+    if (timer) {
+      clearInterval(timer)
+      timer = null
+    }
+  }
+  const inst = Modal.info({
+    title,
+    width: 980,
+    okText: '知道了',
+    content: buildThreadSpeedContent(item),
+    onOk: stop,
+    onCancel: stop
+  })
+  // 500ms: avoid flashing from rewriting the whole dialog every 200ms
+  timer = setInterval(() => {
+    try {
+      const live = resolveLiveTransfer(item) || item
+      const nextTitle = `线程速度 — ${resolveFromName(live) || '传输'}`
+      inst.update({
+        title: nextTitle,
+        content: buildThreadSpeedContent(item)
+      })
+    } catch (e) {
+      stop()
+    }
+  }, 500)
+}
+
 export default function TransferCenter (props) {
   const queue = Array.isArray(props.fileTransfers) ? props.fileTransfers : []
   const history = Array.isArray(props.transferHistory) ? props.transferHistory : []
   const [menu, setMenu] = useState(null)
+  const menuCloseTimer = useRef(null)
+  const cancelMenuClose = () => {
+    if (menuCloseTimer.current) {
+      clearTimeout(menuCloseTimer.current)
+      menuCloseTimer.current = null
+    }
+  }
+  const scheduleMenuClose = () => {
+    cancelMenuClose()
+    // Accidental pointer slide onto another row should not snap the menu shut
+    menuCloseTimer.current = setTimeout(() => setMenu(null), 650)
+  }
+  useEffect(() => cancelMenuClose, [])
   const [queueKeys, setQueueKeys] = useState([])
   const [historyKeys, setHistoryKeys] = useState([])
+  const [queuePage, setQueuePage] = useState({ current: 1, pageSize: 10 })
+  const [historyPage, setHistoryPage] = useState({ current: 1, pageSize: 10 })
+  const [colWidths, setColWidths] = useState({})
+  const onColResize = (key, width) => {
+    setColWidths(prev => ({ ...prev, [key]: width }))
+  }
+  const queueColumns = useMemo(
+    () => sharedColumns('queue', colWidths, onColResize),
+    [colWidths]
+  )
+  const historyColumns = useMemo(
+    () => sharedColumns('history', colWidths, onColResize),
+    [colWidths]
+  )
+  const tableScrollX = useMemo(() => {
+    const cols = queueColumns
+    const sum = cols.reduce((s, c) => s + (Number(c.width) || 0), 0)
+    return Math.max(TABLE_SCROLL_X_DEFAULT, sum + 60)
+  }, [queueColumns])
   const active = queue.filter(item => queueStatus(item) === '进行中')
   const waiting = queue.filter(item => queueStatus(item) !== '进行中')
+  const threadMax = Math.max(1, Number(window.store?.config?.transferConcurrency) || 8)
+  const threadUsed = queue.reduce((sum, item) => {
+    if (item.typeFrom === item.typeTo || item.error || item.pausing || !item.inited) {
+      return sum
+    }
+    return sum + Math.max(1, Number(item.assignedConcurrency) || Number(item.concurrency) || 1)
+  }, 0)
+  const threadFree = Math.max(0, threadMax - threadUsed)
 
   const applyQueue = (key, items) => {
     if (!items.length) {
@@ -685,10 +1210,14 @@ export default function TransferCenter (props) {
       items.forEach(retryItem)
     } else if (key === 'error' && items[0]) {
       showError(items[0])
+    } else if (key === 'threads' && items[0]) {
+      showThreadSpeeds(items[0])
     } else if (key === 'openFrom' && items[0]) {
       openTransferSide(items[0], 'from')
     } else if (key === 'openTo' && items[0]) {
       openTransferSide(items[0], 'to')
+    } else if (key === 'editDest') {
+      editTransferDest(items)
     }
   }
 
@@ -700,6 +1229,8 @@ export default function TransferCenter (props) {
       items.filter(item => !isArchiveHistory(item)).forEach(retryItem)
     } else if (key === 'error' && items[0]) {
       showError(items[0])
+    } else if (key === 'threads' && items[0]) {
+      showThreadSpeeds(items[0])
     } else if (key === 'openFrom' && items[0]) {
       openTransferSide(items[0], 'from')
     } else if (key === 'openTo' && items[0]) {
@@ -753,6 +1284,20 @@ export default function TransferCenter (props) {
     const items = []
     if (!many) {
       items.push(...pathMenuItems(item))
+      if (Array.isArray(item.threadSpeeds) && item.threadSpeeds.length) {
+        items.push({ key: 'threads', label: `查看线程速度 (${item.threadSpeeds.length})` })
+      } else if (Number(item.concurrency) > 1 || status === '进行中') {
+        items.push({ key: 'threads', label: '查看线程速度' })
+      }
+    }
+    const editable = records.filter(canEditTransferPath)
+    if (editable.length) {
+      items.push({
+        key: 'editDest',
+        label: editable.length > 1
+          ? `修改目标路径 (${editable.length})`
+          : '修改目标路径…'
+      })
     }
     if (many || status === '进行中') {
       items.push({ key: 'pause', label: many ? `暂停 (${records.length})` : '暂停' })
@@ -777,6 +1322,9 @@ export default function TransferCenter (props) {
     const items = []
     if (!many) {
       items.push(...pathMenuItems(item))
+      if (Array.isArray(item.threadSpeeds) && item.threadSpeeds.length) {
+        items.push({ key: 'threads', label: `查看线程速度 (${item.threadSpeeds.length})` })
+      }
     }
     if (!many && item.error) {
       items.push({ key: 'error', label: '查看错误' })
@@ -793,6 +1341,7 @@ export default function TransferCenter (props) {
 
   const openMenu = (event, record, kind, rows) => {
     event.preventDefault()
+    cancelMenuClose()
     const keys = kind === 'history' ? historyKeys : queueKeys
     const picked = keys.includes(record.id) && keys.length > 1
       ? rows.filter(row => keys.includes(row.id))
@@ -806,11 +1355,6 @@ export default function TransferCenter (props) {
     })
   }
 
-  const pager = {
-    pageSize: 10,
-    showSizeChanger: true,
-    pageSizeOptions: ['10', '20', '50', '100', '200']
-  }
   const queueRows = queue.map(liveRow)
   const historyRows = history.map(liveRow)
   void props.tick
@@ -821,34 +1365,102 @@ export default function TransferCenter (props) {
   const queueSelected = queueRows.filter(row => queueKeys.includes(row.id))
   const historySelected = historyRows.filter(row => historyKeys.includes(row.id))
 
+  const slicePage = (rows, page) => {
+    const start = (page.current - 1) * page.pageSize
+    return rows.slice(start, start + page.pageSize)
+  }
+  const queuePageRows = slicePage(queueRows, queuePage)
+  const historyPageRows = slicePage(historyRows, historyPage)
+
+  const renderPagedTable = ({
+    kind,
+    rows,
+    pageRows,
+    page,
+    setPage,
+    rowKey,
+    emptyText,
+    selectedKeys,
+    setSelectedKeys
+  }) => (
+    <div className='transfer-table-block'>
+      {/* Only the table scrolls horizontally; pager stays in the visible area */}
+      <div className='table-scroll-wrap transfer-table-scroll'>
+        <div className='transfer-table-inner' style={{ minWidth: tableScrollX }}>
+          <Table
+            size='small'
+            pagination={false}
+            rowKey={rowKey}
+            dataSource={pageRows}
+            columns={kind === 'history' ? historyColumns : queueColumns}
+            locale={{ emptyText }}
+            tableLayout='fixed'
+            components={{
+              header: {
+                cell: ResizableTitle
+              }
+            }}
+            rowSelection={{
+              selectedRowKeys: selectedKeys,
+              onChange: setSelectedKeys
+            }}
+            onRow={(record) => ({
+              onContextMenu: (event) => openMenu(event, record, kind === 'history' ? 'history' : 'queue', rows)
+            })}
+          />
+        </div>
+      </div>
+      <div className='transfer-history-pager'>
+        <Pagination
+          size='small'
+          current={page.current}
+          pageSize={page.pageSize}
+          total={rows.length}
+          showSizeChanger
+          pageSizeOptions={['10', '20', '50', '100', '200']}
+          onChange={(current, pageSize) => setPage({ current, pageSize })}
+          onShowSizeChange={(current, pageSize) => setPage({ current: 1, pageSize })}
+        />
+      </div>
+    </div>
+  )
+
   return (
     <div className='pd2 transfer-history-body'>
-      <div className='pd1b bold'>
-        传输队列（同时最多 5 个进行中，其余在等待队列）
+      <div className='pd1b bold'>传输队列</div>
+      <div className='pd1b'>
+        进行中 {active.length} · 等待 {waiting.length}
+        {' · '}
+        线程池 {threadUsed}/{threadMax}，剩余 {threadFree}
+        （按设置「分段并发数」；大文件占掉的线程，外面只能再用剩余的）
       </div>
-      <div className='pd1b'>进行中 {active.length} · 等待 {waiting.length}</div>
       <Space className='pd1b' wrap>
         <Button size='small' disabled={!queueSelected.length} onClick={() => applyQueue('pause', queueSelected)}>暂停</Button>
         <Button size='small' disabled={!queueSelected.length} onClick={() => applyQueue('resume', queueSelected)}>断点续传</Button>
         <Button size='small' disabled={!queueSelected.length} onClick={() => applyQueue('stop', queueSelected)}>停止</Button>
         <Button size='small' disabled={!queueSelected.length} onClick={() => applyQueue('remove', queueSelected)}>删除</Button>
+        <Button
+          size='small'
+          disabled={!queueSelected.some(canEditTransferPath)}
+          onClick={() => applyQueue('editDest', queueSelected.filter(canEditTransferPath))}
+        >
+          修改目标路径
+        </Button>
         <span>{queueSelected.length ? `已选 ${queueSelected.length}` : '勾选后可批量操作'}</span>
       </Space>
-      <Table
-        size='small'
-        pagination={pager}
-        rowKey={(row) => row.id}
-        dataSource={queueRows}
-        columns={sharedColumns('queue')}
-        locale={{ emptyText: '队列是空的' }}
-        rowSelection={{
-          selectedRowKeys: queueKeys,
-          onChange: setQueueKeys
-        }}
-        onRow={(record) => ({
-          onContextMenu: (event) => openMenu(event, record, 'queue', queueRows)
-        })}
-      />
+      {
+        renderPagedTable({
+          kind: 'queue',
+          rows: queueRows,
+          pageRows: queuePageRows,
+          page: queuePage,
+          setPage: setQueuePage,
+          rowKey: (row) => row.id,
+          emptyText: '队列是空的',
+          selectedKeys: queueKeys,
+          setSelectedKeys: setQueueKeys
+        })
+      }
       <div className='pd1y bold'>传输历史</div>
       <div className='transfer-history-toolbar'>
         <span
@@ -864,30 +1476,44 @@ export default function TransferCenter (props) {
         <Button size='small' disabled={!historySelected.length} onClick={() => applyHistory('deleteHistory', historySelected)}>删除记录</Button>
         <span>{historySelected.length ? `已选 ${historySelected.length}` : '勾选后可批量操作'}</span>
       </Space>
-      <Table
-        size='small'
-        pagination={pager}
-        rowKey={(row, index) => row.id || `h-${row.finishTime}-${index}`}
-        dataSource={historyRows}
-        columns={sharedColumns('history')}
-        locale={{ emptyText: '暂无记录' }}
-        rowSelection={{
-          selectedRowKeys: historyKeys,
-          onChange: setHistoryKeys
-        }}
-        onRow={(record) => ({
-          onContextMenu: (event) => openMenu(event, record, 'history', historyRows)
-        })}
-      />
+      {
+        renderPagedTable({
+          kind: 'history',
+          rows: historyRows,
+          pageRows: historyPageRows,
+          page: historyPage,
+          setPage: setHistoryPage,
+          rowKey: (row, index) => row.id || `h-${row.finishTime}-${index}`,
+          emptyText: '暂无记录',
+          selectedKeys: historyKeys,
+          setSelectedKeys: setHistoryKeys
+        })
+      }
       {
         menu
           ? (
             <Dropdown
               open
-              menu={{ items: menuItems, onClick: onMenu }}
+              mouseLeaveDelay={0.65}
+              menu={{
+                items: menuItems,
+                onClick: onMenu,
+                subMenuOpenDelay: 0.12,
+                subMenuCloseDelay: 0.65
+              }}
+              dropdownRender={(node) => (
+                <div
+                  onMouseEnter={cancelMenuClose}
+                  onMouseLeave={scheduleMenuClose}
+                >
+                  {node}
+                </div>
+              )}
               onOpenChange={(open) => {
                 if (!open) {
-                  setMenu(null)
+                  scheduleMenuClose()
+                } else {
+                  cancelMenuClose()
                 }
               }}
             >

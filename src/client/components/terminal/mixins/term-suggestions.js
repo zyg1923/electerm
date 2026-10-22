@@ -1,6 +1,9 @@
 import { debounce } from 'lodash-es'
 import { refsStatic } from '../../common/ref.js'
+import { isWin } from '../../../common/constants.js'
 import { markTerminalInput } from '../../remote-monitor/session-monitor.js'
+import { cdTargetFromCommand } from '../cd-path.js'
+import { parseSlashCommandInput } from '../../../common/slash-commands.js'
 
 /**
  * Command suggestions: reading the current input straight from the terminal
@@ -40,6 +43,7 @@ export const suggestionsMixin = {
   },
 
   closeSuggestions () {
+    this._openSuggestionsDebounced?.cancel?.()
     refsStatic
       .get('terminal-suggestions')
       ?.closeSuggestions()
@@ -61,18 +65,28 @@ export const suggestionsMixin = {
     const buffer = this.term.buffer.active
     const cursorY = buffer.cursorY
     const cursorX = buffer.cursorX
-
-    // Get the current line from buffer (baseY + cursorY gives absolute position)
     const absoluteY = buffer.baseY + cursorY
-    const line = buffer.getLine(absoluteY)
-    if (!line) return ''
 
-    // Get text from start of line up to cursor position
-    const lineText = line.translateToString(true, 0, cursorX)
-
-    // Try to extract command after prompt
-    // Common prompt endings with trailing space
+    // Collect wrapped rows above the cursor so a long command is not truncated
+    // to the last visual line (which broke suggestion replace / suffix glue).
     const promptEndings = ['$ ', '# ', '> ', '% ', '] ', ') ']
+    let lineText = ''
+    const maxLookback = 8
+    for (let y = absoluteY; y >= Math.max(0, absoluteY - maxLookback); y--) {
+      const line = buffer.getLine(y)
+      if (!line) break
+      const end = y === absoluteY ? cursorX : (line.length || this.term.cols)
+      const chunk = line.translateToString(true, 0, end)
+      lineText = chunk + lineText
+      if (y < absoluteY && !line.isWrapped) {
+        break
+      }
+      // Stop once we clearly have a prompt on this assembled text
+      if (promptEndings.some(p => lineText.includes(p))) {
+        // keep looking one more unwrapped boundary only when still wrapped
+        if (y < absoluteY && !line.isWrapped) break
+      }
+    }
 
     let commandStart = 0
     for (const ending of promptEndings) {
@@ -122,17 +136,14 @@ export const suggestionsMixin = {
       }
       return
     }
-    if (this.props.config.showCmdSuggestions) {
-      if (d === '\r' || d === '\n') {
-        this.closeSuggestions()
-        return
-      }
-      // Debounce the suggestion opening to avoid expensive work
-      // (buffer read + getBoundingClientRect + React re-render) on every keystroke
-      this._debouncedOpenSuggestions()
-    } else {
+    if (d === '\r' || d === '\n') {
       this.closeSuggestions()
+      return
     }
+    // User is typing again — allow suggestions after Esc dismiss
+    suggestions?.clearDismissed?.()
+    // Debounce open: normal suggestions and/or slash quick-commands (`/name`)
+    this._debouncedOpenSuggestions()
   },
 
   /**
@@ -141,15 +152,19 @@ export const suggestionsMixin = {
    * latest state. We trigger a debounced suggestion refresh so the dropdown
    * updates correctly after backspace, delete, and other edits that rely on
    * server-side echo to update the buffer.
+   *
+   * Do not reopen after Esc, and do not chase scroll output (docker pull etc.).
    */
   onTerminalWrite () {
-    if (!this.props.config.showCmdSuggestions) {
+    const suggestions = refsStatic.get('terminal-suggestions')
+    if (
+      !suggestions?.state?.showSuggestions ||
+      suggestions?.state?.passwordMode ||
+      suggestions?._userDismissed
+    ) {
       return
     }
-    const suggestions = refsStatic.get('terminal-suggestions')
-    if (suggestions?.state?.showSuggestions && !suggestions?.state?.passwordMode) {
-      this._debouncedOpenSuggestions()
-    }
+    this._debouncedOpenSuggestions()
   },
 
   // One debounced runner per terminal, so a keystroke does not trigger a
@@ -157,8 +172,19 @@ export const suggestionsMixin = {
   _debouncedOpenSuggestions () {
     if (!this._openSuggestionsDebounced) {
       this._openSuggestionsDebounced = debounce(() => {
+        const suggestions = refsStatic.get('terminal-suggestions')
+        if (suggestions?._userDismissed) {
+          return
+        }
         const data = this.getCurrentInput()
-        if (!data) {
+        if (!data || data.length > 240 || data.includes('=>') || /[\r\n]/.test(data)) {
+          if (suggestions?.state?.showSuggestions) {
+            this.closeSuggestions()
+          }
+          return
+        }
+        const isSlash = parseSlashCommandInput(data) !== null
+        if (!isSlash && !this.props.config.showCmdSuggestions) {
           this.closeSuggestions()
           return
         }
@@ -209,6 +235,23 @@ export const suggestionsMixin = {
 
   setCwd (cwd) {
     this.props.setCwd(cwd, this.state.id)
+  },
+
+  followCdCommand (cmd) {
+    if (!this.props.sftpPathFollowSsh || !cmd) {
+      return
+    }
+    try {
+      const cwd = this.cmdAddon?.getCwd?.() || ''
+      const next = cdTargetFromCommand(cmd, cwd, {
+        windows: !!(this.isLocal?.() && isWin)
+      })
+      if (next && next !== cwd) {
+        this.setCwd(next)
+      }
+    } catch (e) {
+      console.debug('follow cd failed', e)
+    }
   },
 
   shouldUseManualHistory () {

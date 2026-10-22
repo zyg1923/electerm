@@ -102,11 +102,24 @@ export default function LeftSidebarIcons (props) {
     opsCenter: (
       <SideIcon
         key='opsCenter'
-        title={e('opsCenter') === 'opsCenter' ? '运维中心' : e('opsCenter')}
+        title={(() => {
+          const t = e('opsCenter')
+          return (!t || t === 'opsCenter' || t === 'OpsCenter') ? '运维中心' : t
+        })()}
+        className='pointer'
+        onClick={(ev) => {
+          ev?.preventDefault?.()
+          ev?.stopPropagation?.()
+          const fn = openOpsCenter || window.store?.openOpsCenter
+          if (typeof fn === 'function') {
+            fn.call(window.store)
+          } else {
+            console.error('[ops] openOpsCenter missing')
+          }
+        }}
       >
         <ToolOutlined
-          className='font20 iblock control-icon'
-          onClick={() => (openOpsCenter || window.store.openOpsCenter)()}
+          className='font20 iblock control-icon pointer'
         />
       </SideIcon>
     ),

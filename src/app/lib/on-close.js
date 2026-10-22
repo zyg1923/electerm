@@ -5,7 +5,7 @@
 const { dbAction } = require('./db')
 const log = require('../common/log')
 const globalState = require('./glob-state')
-const { destroyTray, hideWindow } = require('./tray')
+const { destroyTray, hideWindow, killBackend } = require('./tray')
 
 exports.getExitStatus = async () => {
   const res = await dbAction('data', 'findOne', {
@@ -32,12 +32,14 @@ exports.onClose = async function (e) {
     return e.preventDefault()
   }
   log.debug('Closing app')
-  const childPid = globalState.get('childPid')
-  childPid && process.kill(childPid)
-  globalState.set('serverInited', false)
+  const opsWin = globalState.get('opsWin')
+  if (opsWin && !opsWin.isDestroyed()) {
+    try { opsWin.destroy() } catch (e) {}
+    globalState.set('opsWin', null)
+  }
+  killBackend()
   process.on('uncaughtException', function () {
-    const childPid = globalState.get('childPid')
-    childPid && process.kill(childPid)
+    killBackend()
     process.exit(0)
   })
   log.debug('Child process killed')

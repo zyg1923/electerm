@@ -26,7 +26,7 @@ export default () => {
     },
     {
       id: settingMigrateId,
-      title: e('dataMigrate') === 'dataMigrate' ? '数据迁移' : e('dataMigrate')
+      title: e('dataMigrate') === 'dataMigrate' ? '数据库路径' : e('dataMigrate')
     },
     {
       id: settingAiId,

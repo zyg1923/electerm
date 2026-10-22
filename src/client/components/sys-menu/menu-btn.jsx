@@ -14,8 +14,20 @@ import { refsStatic } from '../common/ref.js'
 const e = window.translate
 
 class MenuBtn extends PureComponent {
+  state = {
+    open: false
+  }
+
   componentDidMount () {
     refsStatic.add('menu-btn', this)
+  }
+
+  closeMenu = () => {
+    this.setState({ open: false })
+  }
+
+  onOpenChange = (open) => {
+    this.setState({ open: !!open })
   }
 
   onNewSsh = () => {
@@ -191,12 +203,12 @@ class MenuBtn extends PureComponent {
     const pops = {
       className: 'menu-control',
       onMouseDown: evt => evt.preventDefault(),
-      onClick: this.openMenu,
       title: e('menu')
     }
     const popProps = {
       content: this.renderMenu(),
-      // open: this.state.opened,
+      open: this.state.open,
+      onOpenChange: this.onOpenChange,
       placement: 'right',
       trigger: ['click']
     }

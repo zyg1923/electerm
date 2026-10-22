@@ -56,6 +56,11 @@ class TabsRef extends Ref {
   }
 }
 
+export function closeAddMenus () {
+  const list = window.refsStatic.get('add-btns') || []
+  list.forEach(inst => inst.closeMenu?.())
+}
+
 export const refs = new Ref('refs')
 export const refsTransfers = new Ref('refsTransfers')
 export const refsStatic = new Ref('refsStatic')

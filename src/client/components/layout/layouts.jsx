@@ -16,7 +16,7 @@ export default function LayoutWrap (props) {
   const {
     children: childrenCount,
     handle: handleCount
-  } = splitConfig[layout]
+  } = splitConfig[layout] || splitConfig.c1
   const wrapStyle = {
     className: 'layout-wrap layout-wrap-' + layout,
     style: layoutStyle

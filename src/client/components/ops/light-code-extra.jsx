@@ -3,6 +3,7 @@
  */
 
 import { useEffect, useMemo, useState } from 'react'
+import { useOpsState } from './ops-form-state'
 import {
   Button,
   Checkbox,
@@ -91,16 +92,16 @@ export function forwardDetailToJsonTool (text) {
 
 export function RsyncTab () {
   const { selectedTabIds, listProps } = useOpsTabSelect()
-  const [srcHost, setSrcHost] = useState('')
-  const [srcPath, setSrcPath] = useState('/opt/app/')
-  const [destHost, setDestHost] = useState('')
-  const [destPath, setDestPath] = useState('/opt/app/')
-  const [excludes, setExcludes] = useState('node_modules\n.git')
-  const [bwlimit, setBwlimit] = useState('')
-  const [compress, setCompress] = useState(true)
-  const [incremental, setIncremental] = useState(true)
-  const [deleteExtra, setDeleteExtra] = useState(false)
-  const [sshPort, setSshPort] = useState(22)
+  const [srcHost, setSrcHost] = useOpsState('rsync.srcHost', '')
+  const [srcPath, setSrcPath] = useOpsState('rsync.srcPath', '/opt/app/')
+  const [destHost, setDestHost] = useOpsState('rsync.destHost', '')
+  const [destPath, setDestPath] = useOpsState('rsync.destPath', '/opt/app/')
+  const [excludes, setExcludes] = useOpsState('rsync.excludes', 'node_modules\n.git')
+  const [bwlimit, setBwlimit] = useOpsState('rsync.bwlimit', '')
+  const [compress, setCompress] = useOpsState('rsync.compress', true)
+  const [incremental, setIncremental] = useOpsState('rsync.incremental', true)
+  const [deleteExtra, setDeleteExtra] = useOpsState('rsync.deleteExtra', false)
+  const [sshPort, setSshPort] = useOpsState('rsync.sshPort', 22)
   const [cmd, setCmd] = useState('')
   const [out, setOut] = useState('')
   const [running, setRunning] = useState(false)
@@ -229,7 +230,7 @@ export function JsonToolsTab () {
 }`
   const [text, setText] = useState(demo)
   useEffect(() => { registerJsonToolText(setText) }, [])
-  const [path, setPath] = useState('$.theme.primary')
+  const [path, setPath] = useOpsState('json.path', '$.theme.primary')
   const [out, setOut] = useState('')
   const [err, setErr] = useState('')
   const [showMore, setShowMore] = useState(false)
@@ -316,9 +317,9 @@ export function JsonToolsTab () {
 
 export function MultiDownloadTab () {
   const { selectedTabIds, listProps, tabs } = useOpsTabSelect()
-  const [remotePath, setRemotePath] = useState('/var/log/app.log')
-  const [localDir, setLocalDir] = useState(window.pre?.homeOrTmp || '')
-  const [policy, setPolicy] = useState(getRenamePolicySession())
+  const [remotePath, setRemotePath] = useOpsState('dl.remotePath', '/var/log/app.log')
+  const [localDir, setLocalDir] = useOpsState('dl.localDir', window.pre?.homeOrTmp || '')
+  const [policy, setPolicy] = useOpsState('dl.policy', getRenamePolicySession())
   const [preview, setPreview] = useState([])
 
   const selected = useMemo(
@@ -543,7 +544,12 @@ function QuickRunLogsPanel () {
       </Space>
       <Table
         size='small'
-        pagination={{ pageSize: 8, showSizeChanger: false }}
+        pagination={{
+          pageSize: 10,
+          showSizeChanger: true,
+          pageSizeOptions: ['10', '20', '30', '50', '100'],
+          showTotal: t => `共 ${t} 条`
+        }}
         rowKey='id'
         dataSource={logs}
         locale={{ emptyText: '还没有快捷操作日志' }}
@@ -588,8 +594,8 @@ function QuickActionsInner () {
   const [paramRows, setParamRows] = useState([])
   const [quickPending, setQuickPending] = useState(null)
   const [quickForm, setQuickForm] = useState({})
-  const [selPresetId, setSelPresetId] = useState('')
-  const [selPlaybookId, setSelPlaybookId] = useState('')
+  const [selPresetId, setSelPresetId] = useOpsState('quick.preset', '')
+  const [selPlaybookId, setSelPlaybookId] = useOpsState('quick.playbook', '')
 
   function addPreset (id) {
     const p = CODE_PRESETS.find(x => x.id === id)

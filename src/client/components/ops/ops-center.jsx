@@ -3,11 +3,13 @@
  */
 
 import { lazy, Suspense, useEffect } from 'react'
-import { Tabs, Spin } from 'antd'
+import { Tabs, Spin, Button } from 'antd'
 import { auto } from 'manate/react'
 import { ot } from './ops-i18n'
 import { refsStatic } from '../common/ref'
 import FloatWindow from '../common/float-window'
+import { isStandaloneOpsWindow } from '../../common/standalone-ops'
+import { loadOpsUiConfigFromDisk } from './ops-ui-config'
 import './ops-center.styl'
 
 const LightCodePanel = lazy(() => import('./light-code-panel'))
@@ -27,22 +29,19 @@ const ToolsPanel = lazy(() => import('./tools-panel'))
 const FileEditorPanel = lazy(() => import('./file-editor-panel'))
 const CachePanel = lazy(() => import('./cache-panel'))
 
-export default auto(function OpsCenter () {
-  const store = window.store
-  const visible = store.opsCenterVisible
-
-  useEffect(() => {
-    refsStatic.add('ops-center', {
-      open: (tab) => store.openOpsCenter(tab),
-      close: () => store.closeOpsCenter()
-    })
-    store.loadOpsData?.().catch(err => console.error('loadOpsData', err))
-  }, [])
-
-  if (!visible) {
-    return null
+function defaultLayout () {
+  const viewH = Math.max(420, Math.min(760, window.innerHeight - 96))
+  return {
+    width: Math.min(1100, window.innerWidth - 48),
+    height: viewH,
+    left: null,
+    top: null,
+    diaryCalWidth: 420
   }
+}
 
+function OpsTabs () {
+  const store = window.store
   const items = [
     { key: 'commands', label: '快捷命令', children: <CommandCenterPanel /> },
     { key: 'lightCode', label: '轻代码/编排', children: <LightCodePanel /> },
@@ -61,28 +60,91 @@ export default auto(function OpsCenter () {
     { key: 'cache', label: '缓存', children: <CachePanel /> },
     { key: 'history', label: ot('history'), children: <HistoryPanel /> }
   ]
+  return (
+    <Suspense fallback={<div className='aligncenter pd3'><Spin /></div>}>
+      <Tabs
+        activeKey={store.opsCenterTab || 'commands'}
+        onChange={key => store.setOpsCenterTab(key)}
+        items={items}
+        tabPosition='top'
+        size='small'
+      />
+    </Suspense>
+  )
+}
 
-  const viewH = Math.max(420, Math.min(760, window.innerHeight - 96))
+export default auto(function OpsCenter () {
+  const store = window.store
+  const standalone = isStandaloneOpsWindow()
+  const visible = standalone || store.opsCenterVisible
+
+  useEffect(() => {
+    refsStatic.add('ops-center', {
+      open: (tab) => store.openOpsCenter(tab),
+      close: () => store.closeOpsCenter()
+    })
+    store.loadOpsData?.().catch(err => console.error('loadOpsData', err))
+    // Prefer disk JSON when configured (Settings → 数据库路径)
+    try { loadOpsUiConfigFromDisk() } catch (e) {}
+    if (standalone) {
+      store.opsCenterVisible = true
+      document.title = '运维中心'
+      window.pre?.ipcOnEvent?.('ops-window-tab', (_e, tab) => {
+        if (tab) store.setOpsCenterTab(tab)
+      })
+    }
+  }, [])
+
+  if (!visible) {
+    return null
+  }
+
+  const layout = {
+    ...defaultLayout(),
+    ...(store.opsUiState?.opsCenterLayout || {})
+  }
+
+  if (standalone) {
+    return (
+      <div className='ops-center-modal ops-center-standalone'>
+        <div className='ops-center-standalone-header'>
+          <div className='ops-center-standalone-title'>
+            {ot('opsCenter')}
+            <span className='ops-center-standalone-hint'>Alt+Tab 可切换 · 日志与主窗口同步</span>
+          </div>
+          <div className='ops-center-standalone-actions'>
+            <Button
+              size='small'
+              type='text'
+              onClick={() => store.closeOpsCenter()}
+            >
+              关闭
+            </Button>
+          </div>
+        </div>
+        <div className='ops-center-standalone-body'>
+          <OpsTabs />
+        </div>
+      </div>
+    )
+  }
+
   return (
     <FloatWindow
       open={visible}
       title={ot('opsCenter')}
       onClose={() => store.closeOpsCenter()}
-      width={Math.min(1100, window.innerWidth - 48)}
-      height={viewH}
-      zIndex={960}
+      width={layout.width}
+      height={layout.height}
+      left={layout.left}
+      top={layout.top}
+      zIndex={5200}
       revealKey={store.opsCenterReveal}
       className='ops-center-modal'
+      resizable
+      onLayoutChange={(next) => store.setOpsCenterLayout(next)}
     >
-      <Suspense fallback={<div className='aligncenter pd3'><Spin /></div>}>
-        <Tabs
-          activeKey={store.opsCenterTab || 'commands'}
-          onChange={key => store.setOpsCenterTab(key)}
-          items={items}
-          tabPosition='top'
-          size='small'
-        />
-      </Suspense>
+      <OpsTabs />
     </FloatWindow>
   )
 })

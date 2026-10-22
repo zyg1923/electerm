@@ -1,0 +1,323 @@
+[37344:0928/091859.662:INFO:CONSOLE:851] "[vite] connecting...", source: http://127.0.0.1:5570/@vite/client (851)
+[37344:0928/091859.670:INFO:CONSOLE:955] "[vite] connected.", source: http://127.0.0.1:5570/@vite/client (955)
+[37344:0928/091859.699:INFO:CONSOLE:2] "%cElectron Security Warning (Insecure Content-Security-Policy) font-weight: bold; This renderer process has either no Content Security
+  Policy set or a policy with "unsafe-eval" enabled. This exposes users of
+  this app to unnecessary security risks.
+
+For more information and help, consult
+https://electronjs.org/docs/tutorial/security.
+This warning will not show up
+once the app is packaged.", source: node:electron/js2c/sandbox_bundle (2)
+[37344:0928/091900.257:INFO:CONSOLE:14336] "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold", source: http://127.0.0.1:5570/node_modules/.vite/deps/client-DI8J8tey.js?v=2e5f4013 (14336)
+[safe-storage] decrypt error: Error while decrypting the ciphertext provided to safeStorage.decryptString.
+Error parsing JSON for row ljcyb5T: Unexpected token 'v', "v2:safe:dj"... is not valid JSON
+[37344:0928/091900.646:INFO:CONSOLE:36] "command line params [object Object]", source: http://127.0.0.1:5570/src/client/store/load-data.js (36)
+[37344:0928/091900.647:INFO:CONSOLE:101] "command line opts [object Object]", source: http://127.0.0.1:5570/src/client/store/load-data.js (101)
+[37344:0928/092134.170:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/auth/login.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/092134.173:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/sidebar/left-sidebar-icons.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/092134.177:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/tabs/no-session.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/092134.183:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/terminal/terminal-command-dropdown.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/092134.183:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/sidebar/history.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/092134.186:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/footer/multi-tab-run-modal.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/092134.192:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/footer/multi-tab-run-modal.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/092134.198:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/auth/login.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/092134.204:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/auth/login.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/092134.209:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/sidebar/transfer-center.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/092134.210:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/auth/login.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/092134.210:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/tabs/app-drag.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/092134.210:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/tabs/no-session.styl", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/092134.210:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/tabs/no-session.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/092134.210:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/terminal/terminal-command-dropdown.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/092134.215:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/auth/login.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/092134.221:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/terminal/terminal.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/092134.221:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/sftp/sftp-entry.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/092134.224:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/auth/login.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/092134.224:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/footer/multi-tab-run-modal.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/092134.224:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/terminal/terminal.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/092135.125:INFO:CONSOLE:851] "[vite] connecting...", source: http://127.0.0.1:5570/@vite/client (851)
+[37344:0928/092135.130:INFO:CONSOLE:955] "[vite] connected.", source: http://127.0.0.1:5570/@vite/client (955)
+[37344:0928/092135.150:INFO:CONSOLE:2] "%cElectron Security Warning (Insecure Content-Security-Policy) font-weight: bold; This renderer process has either no Content Security
+  Policy set or a policy with "unsafe-eval" enabled. This exposes users of
+  this app to unnecessary security risks.
+
+For more information and help, consult
+https://electronjs.org/docs/tutorial/security.
+This warning will not show up
+once the app is packaged.", source: node:electron/js2c/sandbox_bundle (2)
+[37344:0928/092135.947:INFO:CONSOLE:14336] "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold", source: http://127.0.0.1:5570/node_modules/.vite/deps/client-DI8J8tey.js?v=2e5f4013 (14336)
+[safe-storage] decrypt error: Error while decrypting the ciphertext provided to safeStorage.decryptString.
+Error parsing JSON for row ljcyb5T: Unexpected token 'v', "v2:safe:dj"... is not valid JSON
+[37344:0928/092136.531:INFO:CONSOLE:36] "command line params [object Object]", source: http://127.0.0.1:5570/src/client/store/load-data.js (36)
+[37344:0928/092136.532:INFO:CONSOLE:101] "command line opts [object Object]", source: http://127.0.0.1:5570/src/client/store/load-data.js (101)
+[37344:0928/092627.863:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/auth/login.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/092627.865:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/sidebar/left-sidebar-icons.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/092627.870:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/tabs/no-session.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/092627.870:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/terminal/terminal-command-dropdown.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/092627.870:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/sidebar/history.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/092627.876:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/footer/multi-tab-run-modal.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/092627.877:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/sftp/sftp-entry.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/092627.885:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/auth/login.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/092627.893:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/footer/multi-tab-run-modal.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/092627.899:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/auth/login.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/092627.906:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/sidebar/transfer-center.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/092627.907:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/auth/login.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/092627.914:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/auth/login.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/092627.914:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/footer/multi-tab-run-modal.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/092627.915:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/terminal/terminal.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/092627.919:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/tabs/no-session.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/092627.920:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/tabs/app-drag.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/092627.920:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/tabs/no-session.styl", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/092627.926:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/auth/login.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/092627.928:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/terminal/terminal.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/092628.095:INFO:CONSOLE:851] "[vite] connecting...", source: http://127.0.0.1:5570/@vite/client (851)
+[37344:0928/092628.099:INFO:CONSOLE:955] "[vite] connected.", source: http://127.0.0.1:5570/@vite/client (955)
+[37344:0928/092628.135:INFO:CONSOLE:2] "%cElectron Security Warning (Insecure Content-Security-Policy) font-weight: bold; This renderer process has either no Content Security
+  Policy set or a policy with "unsafe-eval" enabled. This exposes users of
+  this app to unnecessary security risks.
+
+For more information and help, consult
+https://electronjs.org/docs/tutorial/security.
+This warning will not show up
+once the app is packaged.", source: node:electron/js2c/sandbox_bundle (2)
+[37344:0928/092628.873:INFO:CONSOLE:14336] "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold", source: http://127.0.0.1:5570/node_modules/.vite/deps/client-DI8J8tey.js?v=2e5f4013 (14336)
+[safe-storage] decrypt error: Error while decrypting the ciphertext provided to safeStorage.decryptString.
+Error parsing JSON for row ljcyb5T: Unexpected token 'v', "v2:safe:dj"... is not valid JSON
+[37344:0928/092629.540:INFO:CONSOLE:36] "command line params [object Object]", source: http://127.0.0.1:5570/src/client/store/load-data.js (36)
+[37344:0928/092629.542:INFO:CONSOLE:101] "command line opts [object Object]", source: http://127.0.0.1:5570/src/client/store/load-data.js (101)
+[37344:0928/092943.070:INFO:CONSOLE:851] "[vite] connecting...", source: http://127.0.0.1:5570/@vite/client (851)
+[37344:0928/092943.075:INFO:CONSOLE:955] "[vite] connected.", source: http://127.0.0.1:5570/@vite/client (955)
+[37344:0928/092943.091:INFO:CONSOLE:2] "%cElectron Security Warning (Insecure Content-Security-Policy) font-weight: bold; This renderer process has either no Content Security
+  Policy set or a policy with "unsafe-eval" enabled. This exposes users of
+  this app to unnecessary security risks.
+
+For more information and help, consult
+https://electronjs.org/docs/tutorial/security.
+This warning will not show up
+once the app is packaged.", source: node:electron/js2c/sandbox_bundle (2)
+[37344:0928/092945.373:INFO:CONSOLE:14336] "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold", source: http://127.0.0.1:5570/node_modules/.vite/deps/client-DI8J8tey.js?v=b94770b8 (14336)
+[safe-storage] decrypt error: Error while decrypting the ciphertext provided to safeStorage.decryptString.
+Error parsing JSON for row ljcyb5T: Unexpected token 'v', "v2:safe:dj"... is not valid JSON
+[37344:0928/092945.840:INFO:CONSOLE:36] "command line params [object Object]", source: http://127.0.0.1:5570/src/client/store/load-data.js (36)
+[37344:0928/092945.842:INFO:CONSOLE:101] "command line opts [object Object]", source: http://127.0.0.1:5570/src/client/store/load-data.js (101)
+[37344:0928/093129.617:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/auth/login.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/093129.620:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/sidebar/left-sidebar-icons.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/093129.627:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/tabs/no-session.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/093129.628:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/terminal/terminal-command-dropdown.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/093129.628:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/sidebar/history.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/093129.634:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/footer/multi-tab-run-modal.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/093129.637:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/sftp/sftp-entry.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/093129.642:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/footer/multi-tab-run-modal.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/093129.652:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/auth/login.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/093129.659:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/auth/login.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/093129.664:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/auth/login.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/093129.672:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/sidebar/transfer-center.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/093129.673:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/auth/login.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/093129.681:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/auth/login.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/093129.684:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/footer/multi-tab-run-modal.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/093129.684:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/terminal/terminal.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/093129.684:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/terminal/terminal.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/093129.684:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/tabs/app-drag.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/093129.686:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/tabs/no-session.styl", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/093130.107:INFO:CONSOLE:851] "[vite] connecting...", source: http://127.0.0.1:5570/@vite/client (851)
+[37344:0928/093130.110:INFO:CONSOLE:955] "[vite] connected.", source: http://127.0.0.1:5570/@vite/client (955)
+[37344:0928/093130.151:INFO:CONSOLE:2] "%cElectron Security Warning (Insecure Content-Security-Policy) font-weight: bold; This renderer process has either no Content Security
+  Policy set or a policy with "unsafe-eval" enabled. This exposes users of
+  this app to unnecessary security risks.
+
+For more information and help, consult
+https://electronjs.org/docs/tutorial/security.
+This warning will not show up
+once the app is packaged.", source: node:electron/js2c/sandbox_bundle (2)
+[37344:0928/093130.961:INFO:CONSOLE:14336] "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold", source: http://127.0.0.1:5570/node_modules/.vite/deps/client-DI8J8tey.js?v=b94770b8 (14336)
+[safe-storage] decrypt error: Error while decrypting the ciphertext provided to safeStorage.decryptString.
+Error parsing JSON for row ljcyb5T: Unexpected token 'v', "v2:safe:dj"... is not valid JSON
+[37344:0928/093131.666:INFO:CONSOLE:36] "command line params [object Object]", source: http://127.0.0.1:5570/src/client/store/load-data.js (36)
+[37344:0928/093131.668:INFO:CONSOLE:101] "command line opts [object Object]", source: http://127.0.0.1:5570/src/client/store/load-data.js (101)
+[37344:0928/093420.291:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/auth/login.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/093420.306:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/sidebar/left-sidebar-icons.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/093420.311:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/tabs/no-session.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/093420.318:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/terminal/terminal-command-dropdown.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/093420.327:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/footer/multi-tab-run-modal.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/093420.334:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/sidebar/history.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/093420.340:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/footer/multi-tab-run-modal.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/093420.341:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/sftp/sftp-entry.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/093420.347:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/auth/login.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/093420.349:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/tabs/app-drag.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/093420.353:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/tabs/no-session.styl", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/093420.358:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/tabs/no-session.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/093420.365:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/terminal/terminal-command-dropdown.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/093420.370:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/auth/login.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/093420.377:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/terminal/terminal.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/093420.387:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/auth/login.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/093420.394:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/sidebar/transfer-center.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/093420.395:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/auth/login.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/093420.403:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/auth/login.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/093420.404:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/footer/multi-tab-run-modal.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/093420.404:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/terminal/terminal.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/093420.405:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/sidebar/history.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/093420.405:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/footer/multi-tab-run-modal.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/093420.411:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/tabs/no-session.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/093420.411:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/tabs/app-drag.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/093420.411:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/tabs/no-session.styl", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/093420.412:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/terminal/terminal-command-dropdown.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/093421.117:INFO:CONSOLE:851] "[vite] connecting...", source: http://127.0.0.1:5570/@vite/client (851)
+[37344:0928/093421.123:INFO:CONSOLE:955] "[vite] connected.", source: http://127.0.0.1:5570/@vite/client (955)
+[37344:0928/093421.166:INFO:CONSOLE:2] "%cElectron Security Warning (Insecure Content-Security-Policy) font-weight: bold; This renderer process has either no Content Security
+  Policy set or a policy with "unsafe-eval" enabled. This exposes users of
+  this app to unnecessary security risks.
+
+For more information and help, consult
+https://electronjs.org/docs/tutorial/security.
+This warning will not show up
+once the app is packaged.", source: node:electron/js2c/sandbox_bundle (2)
+[37344:0928/093422.228:INFO:CONSOLE:14336] "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold", source: http://127.0.0.1:5570/node_modules/.vite/deps/client-DI8J8tey.js?v=b94770b8 (14336)
+[safe-storage] decrypt error: Error while decrypting the ciphertext provided to safeStorage.decryptString.
+Error parsing JSON for row ljcyb5T: Unexpected token 'v', "v2:safe:dj"... is not valid JSON
+[37344:0928/093422.907:INFO:CONSOLE:36] "command line params [object Object]", source: http://127.0.0.1:5570/src/client/store/load-data.js (36)
+[37344:0928/093422.907:INFO:CONSOLE:101] "command line opts [object Object]", source: http://127.0.0.1:5570/src/client/store/load-data.js (101)
+09:36:23 error › error when do sshConnect Error: connect ETIMEDOUT 192.168.0.79:22
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1706:16) null
+09:36:23 error › common message error Error: connect ETIMEDOUT 192.168.0.79:22
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1706:16)
+[37344:0928/093623.705:INFO:CONSOLE:42] "fetch error: connect ETIMEDOUT 192.168.0.79:22", source: http://127.0.0.1:5570/src/client/common/fetch-from-server.js (42)
+[37344:0928/093647.425:INFO:CONSOLE:12935] "Each child in a list should have a unique "key" prop.%s%s See https://react.dev/link/warning-keys for more information. 
+
+Check the render method of `Context`.  It was passed a child from Field.", source: http://127.0.0.1:5570/node_modules/.vite/deps/client-DI8J8tey.js?v=b94770b8 (12935)
+[37344:0928/093647.434:INFO:CONSOLE:2373] "Warning: [antd: Input] `addonAfter` is deprecated. Please use `Space.Compact` instead.", source: http://127.0.0.1:5570/node_modules/.vite/deps/ZoomOutOutlined-D7blP1Ei.js?v=b94770b8 (2373)
+[37344:0928/093649.474:INFO:CONSOLE:2373] "Warning: [antd: Table] `index` parameter of `rowKey` function is deprecated. There is no guarantee that it will work as expected.", source: http://127.0.0.1:5570/node_modules/.vite/deps/ZoomOutOutlined-D7blP1Ei.js?v=b94770b8 (2373)
+[37344:0928/093654.900:INFO:CONSOLE:12935] "Each child in a list should have a unique "key" prop.%s%s See https://react.dev/link/warning-keys for more information. 
+
+Check the render method of `ContextMenu`. ", source: http://127.0.0.1:5570/node_modules/.vite/deps/client-DI8J8tey.js?v=b94770b8 (12935)
+[37344:0928/093736.856:INFO:CONSOLE:52] "sftp error Failure", source: http://127.0.0.1:5570/src/client/common/sftp.js (52)
+[37344:0928/093736.856:INFO:CONSOLE:9] "Error: Failure", source: http://127.0.0.1:5570/src/client/common/error-handler.jsx (9)
+[37344:0928/094257.144:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/auth/login.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/094257.158:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/setting-panel/list.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/094257.162:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/sidebar/left-sidebar-icons.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/094257.163:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/setting-panel/setting-left-sidebar-icons.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/094257.168:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/tabs/no-session.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/094257.174:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/terminal/terminal-command-dropdown.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/094257.176:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/sidebar/history.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/094257.179:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/footer/multi-tab-run-modal.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/094257.183:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/footer/multi-tab-run-modal.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/094257.188:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/auth/login.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/094257.204:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/setting-panel/tab-settings.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/094257.205:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/setting-panel/list.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/094257.205:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/sftp/sftp-entry.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/094257.210:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/auth/login.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/094257.217:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/sidebar/transfer-center.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/094257.218:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/auth/login.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/094257.219:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/bookmark-form/form-renderer.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/094257.226:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/auth/login.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/094257.226:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/footer/multi-tab-run-modal.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/094257.226:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/terminal/terminal.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/094257.226:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/tabs/app-drag.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/094257.226:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/tabs/no-session.styl", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/094257.226:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/tabs/no-session.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/094257.232:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/auth/login.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/094257.233:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/terminal/terminal.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/094257.234:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/terminal/terminal-command-dropdown.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/094258.144:INFO:CONSOLE:851] "[vite] connecting...", source: http://127.0.0.1:5570/@vite/client (851)
+[37344:0928/094258.149:INFO:CONSOLE:955] "[vite] connected.", source: http://127.0.0.1:5570/@vite/client (955)
+[37344:0928/094258.189:INFO:CONSOLE:2] "%cElectron Security Warning (Insecure Content-Security-Policy) font-weight: bold; This renderer process has either no Content Security
+  Policy set or a policy with "unsafe-eval" enabled. This exposes users of
+  this app to unnecessary security risks.
+
+For more information and help, consult
+https://electronjs.org/docs/tutorial/security.
+This warning will not show up
+once the app is packaged.", source: node:electron/js2c/sandbox_bundle (2)
+[37344:0928/094259.024:INFO:CONSOLE:14336] "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold", source: http://127.0.0.1:5570/node_modules/.vite/deps/client-DI8J8tey.js?v=b94770b8 (14336)
+[safe-storage] decrypt error: Error while decrypting the ciphertext provided to safeStorage.decryptString.
+Error parsing JSON for row ljcyb5T: Unexpected token 'v', "v2:safe:dj"... is not valid JSON
+[37344:0928/094259.888:INFO:CONSOLE:36] "command line params [object Object]", source: http://127.0.0.1:5570/src/client/store/load-data.js (36)
+[37344:0928/094259.889:INFO:CONSOLE:101] "command line opts [object Object]", source: http://127.0.0.1:5570/src/client/store/load-data.js (101)
+[37344:0928/094632.919:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/auth/login.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/094632.924:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/sidebar/left-sidebar-icons.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/094632.933:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/tabs/no-session.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/094632.933:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/terminal/terminal-command-dropdown.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/094632.947:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/footer/multi-tab-run-modal.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/094632.961:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/auth/login.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/094632.964:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/sidebar/history.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/094632.973:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/footer/multi-tab-run-modal.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/094632.985:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/auth/login.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/094632.989:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/tabs/app-drag.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/094632.990:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/tabs/no-session.styl", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/094632.998:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/auth/login.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/094633.000:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/sftp/sftp-entry.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/094633.009:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/sidebar/transfer-center.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/094633.010:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/auth/login.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/094633.023:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/auth/login.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/094633.024:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/footer/multi-tab-run-modal.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/094633.024:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/terminal/terminal.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/094633.027:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/terminal/terminal.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/094634.124:INFO:CONSOLE:851] "[vite] connecting...", source: http://127.0.0.1:5570/@vite/client (851)
+[37344:0928/094634.132:INFO:CONSOLE:955] "[vite] connected.", source: http://127.0.0.1:5570/@vite/client (955)
+[37344:0928/094634.180:INFO:CONSOLE:2] "%cElectron Security Warning (Insecure Content-Security-Policy) font-weight: bold; This renderer process has either no Content Security
+  Policy set or a policy with "unsafe-eval" enabled. This exposes users of
+  this app to unnecessary security risks.
+
+For more information and help, consult
+https://electronjs.org/docs/tutorial/security.
+This warning will not show up
+once the app is packaged.", source: node:electron/js2c/sandbox_bundle (2)
+[37344:0928/094635.548:INFO:CONSOLE:14336] "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold", source: http://127.0.0.1:5570/node_modules/.vite/deps/client-DI8J8tey.js?v=b94770b8 (14336)
+[safe-storage] decrypt error: Error while decrypting the ciphertext provided to safeStorage.decryptString.
+Error parsing JSON for row ljcyb5T: Unexpected token 'v', "v2:safe:dj"... is not valid JSON
+[37344:0928/094636.254:INFO:CONSOLE:36] "command line params [object Object]", source: http://127.0.0.1:5570/src/client/store/load-data.js (36)
+[37344:0928/094636.255:INFO:CONSOLE:101] "command line opts [object Object]", source: http://127.0.0.1:5570/src/client/store/load-data.js (101)
+[37344:0928/095006.864:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/auth/login.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/095006.868:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/sidebar/left-sidebar-icons.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/095006.877:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/tabs/no-session.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/095006.887:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/terminal/terminal-command-dropdown.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/095006.896:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/sidebar/history.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/095006.904:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/footer/multi-tab-run-modal.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/095006.912:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/auth/login.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/095006.914:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/sftp/sftp-entry.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/095006.922:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/terminal/terminal.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/095006.929:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/auth/login.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/095006.937:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/sidebar/transfer-center.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/095006.938:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/auth/login.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/095006.949:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/auth/login.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/095006.950:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/footer/multi-tab-run-modal.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/095006.950:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/terminal/terminal.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/095006.952:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/tabs/app-drag.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/095006.952:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/tabs/no-session.styl", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/095006.958:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/tabs/no-session.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/095006.964:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/footer/multi-tab-run-modal.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/095006.972:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/auth/login.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/095006.974:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/terminal/terminal-command-dropdown.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/095006.975:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/sidebar/history.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/095006.975:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/footer/multi-tab-run-modal.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/095008.092:INFO:CONSOLE:851] "[vite] connecting...", source: http://127.0.0.1:5570/@vite/client (851)
+[37344:0928/095008.100:INFO:CONSOLE:955] "[vite] connected.", source: http://127.0.0.1:5570/@vite/client (955)
+[37344:0928/095008.141:INFO:CONSOLE:2] "%cElectron Security Warning (Insecure Content-Security-Policy) font-weight: bold; This renderer process has either no Content Security
+  Policy set or a policy with "unsafe-eval" enabled. This exposes users of
+  this app to unnecessary security risks.
+
+For more information and help, consult
+https://electronjs.org/docs/tutorial/security.
+This warning will not show up
+once the app is packaged.", source: node:electron/js2c/sandbox_bundle (2)
+[37344:0928/095009.365:INFO:CONSOLE:14336] "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold", source: http://127.0.0.1:5570/node_modules/.vite/deps/client-DI8J8tey.js?v=b94770b8 (14336)
+[safe-storage] decrypt error: Error while decrypting the ciphertext provided to safeStorage.decryptString.
+Error parsing JSON for row ljcyb5T: Unexpected token 'v', "v2:safe:dj"... is not valid JSON
+[37344:0928/095010.227:INFO:CONSOLE:36] "command line params [object Object]", source: http://127.0.0.1:5570/src/client/store/load-data.js (36)
+[37344:0928/095010.230:INFO:CONSOLE:101] "command line opts [object Object]", source: http://127.0.0.1:5570/src/client/store/load-data.js (101)
+[37344:0928/095137.461:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/auth/login.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/095137.471:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/sidebar/left-sidebar-icons.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/095137.481:INFO:CONSOLE:930] "[vite] hot updated: /src/client/components/tabs/no-session.jsx", source: http://127.0.0.1:5570/@vite/client (930)
+[37344:0928/095137.691:INFO:CONSOLE:851] "[vite] connecting...", source: http://127.0.0.1:5570/@vite/client (851)
+[37344:0928/095137.699:INFO:CONSOLE:955] "[vite] connected.", source: http://127.0.0.1:5570/@vite/client (955)
+[37344:0928/095137.730:INFO:CONSOLE:2] "%cElectron Security Warning (Insecure Content-Security-Policy) font-weight: bold; This renderer process has either no Content Security
+  Policy set or a policy with "unsafe-eval" enabled. This exposes users of
+  this app to unnecessary security risks.
+
+For more information and help, consult
+https://electronjs.org/docs/tutorial/security.
+This warning will not show up
+once the app is packaged.", source: node:electron/js2c/sandbox_bundle (2)
+[37344:0928/095138.561:INFO:CONSOLE:14336] "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold", source: http://127.0.0.1:5570/node_modules/.vite/deps/client-DI8J8tey.js?v=b94770b8 (14336)
+[safe-storage] decrypt error: Error while decrypting the ciphertext provided to safeStorage.decryptString.
+Error parsing JSON for row ljcyb5T: Unexpected token 'v', "v2:safe:dj"... is not valid JSON
+[37344:0928/095138.954:INFO:CONSOLE:36] "command line params [object Object]", source: http://127.0.0.1:5570/src/client/store/load-data.js (36)
+[37344:0928/095138.956:INFO:CONSOLE:101] "command line opts [object Object]", source: http://127.0.0.1:5570/src/client/store/load-data.js (101)

@@ -652,10 +652,14 @@ process.on('message', async (message) => {
 })
 
 const runServer = function () {
-  return new Promise((resolve) => {
-    app.listen(wsPort, electermHost, () => {
+  return new Promise((resolve, reject) => {
+    const server = app.listen(wsPort, electermHost || '127.0.0.1', () => {
       log.info('session server', 'runs on', electermHost, wsPort)
       resolve()
+    })
+    server.on('error', (err) => {
+      log.error('session server listen error', err)
+      reject(err)
     })
   })
 }

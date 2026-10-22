@@ -4,7 +4,8 @@ import copy from 'json-deep-copy'
 import { isFunction } from 'lodash-es'
 import generate from '../../common/uid'
 import { typeMap, transferTypeMap, fileOperationsMap, fileActions } from '../../common/constants'
-import format, { computeLeftTime, computePassedTime } from './transfer-speed-format'
+import format, { computeLeftTime, computePassedTime, pushByteMark, rollingBps, etaFromBps } from './transfer-speed-format'
+import { formatSpeed } from '../../common/byte-format'
 import {
   getLocalFileInfo,
   getRemoteFileInfo,
@@ -20,6 +21,7 @@ import {
   mvCmd,
   mkdirCmd
 } from './zip'
+import { resolveTransferChunkOptions, planFileTransfer } from '../../common/transfer-chunk'
 import './transfer.styl'
 
 const { assign } = Object
@@ -214,11 +216,17 @@ export default class TransportAction extends Component {
     }
 
     const tr = copy(fileTransfers[index])
+    const slice = this.sliceInfo || resolveTransferChunkOptions(window.store?.config || {})
     assign(tr, {
       host: tr.host,
       error: errorMsg,
       statusText: '错误',
-      finishTime: Date.now()
+      finishTime: Date.now(),
+      chunkSize: tr.chunkSize || slice.chunkSize,
+      concurrency: tr.concurrency || slice.concurrency,
+      chunkSizeValue: tr.chunkSizeValue || slice.chunkSizeValue,
+      chunkSizeUnit: tr.chunkSizeUnit || slice.chunkSizeUnit,
+      transferSliceLabel: tr.transferSliceLabel || slice.label
     })
     store.addTransferHistory(tr)
     refsStatic.get('transfer-queue')?.addToQueue(
@@ -264,6 +272,7 @@ export default class TransportAction extends Component {
         const parts = s.split(/[\\/]/)
         return parts[parts.length - 1] || s
       }
+      const slice = this.sliceInfo || resolveTransferChunkOptions(window.store?.config || {})
       assign(r, {
         finishTime,
         startTime: this.startTime,
@@ -274,7 +283,14 @@ export default class TransportAction extends Component {
         next: null,
         speed: format(size, this?.startTime),
         fromName: r.fromName || fromFile?.name || baseName(r.fromPathReal || r.fromPath),
-        toName: r.toName || r.toFile?.name || baseName(r.toPathReal || r.toPath)
+        toName: r.toName || r.toFile?.name || baseName(r.toPathReal || r.toPath),
+        chunkSize: r.chunkSize || slice.chunkSize,
+        concurrency: r.concurrency || slice.concurrency,
+        chunkSizeValue: r.chunkSizeValue || slice.chunkSizeValue,
+        chunkSizeUnit: r.chunkSizeUnit || slice.chunkSizeUnit,
+        transferSliceLabel: r.transferSliceLabel || slice.label,
+        threadSpeeds: r.threadSpeeds || this._lastThreadSpeeds || [],
+        threadBytes: r.threadBytes || []
       })
       window.store.addTransferHistory(
         r
@@ -302,6 +318,12 @@ export default class TransportAction extends Component {
     const total = typeof transferred === 'object' && transferred !== null
       ? (transferred.total || known)
       : known
+    const slots = typeof transferred === 'object' && transferred !== null
+      ? transferred.slots
+      : null
+    const threads = typeof transferred === 'object' && transferred !== null
+      ? transferred.threads
+      : null
     const up = {}
     let percent = total === 0
       ? (transferredValue > 0 ? 0 : 100)
@@ -315,13 +337,61 @@ export default class TransportAction extends Component {
     up.transferred = transferredValue
     up.size = this.total || known || total
     up.startTime = this.startTime
-    up.speed = format(transferredValue, up.startTime)
+    const now = Date.now()
+    this._byteMarks = pushByteMark(this._byteMarks, now, transferredValue)
+    if (Array.isArray(threads) && threads.length) {
+      up.threadBytes = threads.map(t => Number(t.bytes) || 0)
+      if (!this._slotMarks) this._slotMarks = []
+      up.threadSpeeds = threads.map((t, i) => {
+        const bytes = Number(t.bytes) || 0
+        this._slotMarks[i] = pushByteMark(this._slotMarks[i], now, bytes)
+        const speedBps = Math.round(rollingBps(this._slotMarks[i], now))
+        return {
+          id: t.id || i + 1,
+          chunkNo: t.chunkNo || 0,
+          offset: Number(t.offset) || 0,
+          size: Number(t.size) || 0,
+          transferred: Number(t.transferred) || 0,
+          bytes,
+          speedBps,
+          speed: formatSpeed(speedBps),
+          percent: Number(t.percent) || 0,
+          status: t.status || '进行中',
+          doneCount: Number(t.doneCount) || 0,
+          doneBytes: Number(t.doneBytes) || 0,
+          doneChunks: Array.isArray(t.doneChunks) ? t.doneChunks : []
+        }
+      })
+      this._lastThreadSpeeds = up.threadSpeeds
+    } else if (Array.isArray(slots) && slots.length) {
+      if (!this._slotMarks) this._slotMarks = []
+      up.threadBytes = slots.slice()
+      up.threadSpeeds = slots.map((bytes, i) => {
+        const cur = Number(bytes) || 0
+        this._slotMarks[i] = pushByteMark(this._slotMarks[i], now, cur)
+        const speedBps = Math.round(rollingBps(this._slotMarks[i], now))
+        return {
+          id: i + 1,
+          bytes: cur,
+          speedBps,
+          speed: formatSpeed(speedBps)
+        }
+      })
+      this._lastThreadSpeeds = up.threadSpeeds
+    }
+    const threadSum = Array.isArray(up.threadSpeeds)
+      ? up.threadSpeeds.reduce((sum, t) => sum + (Number(t.speedBps) || 0), 0)
+      : 0
+    const fileBps = threadSum > 0 ? threadSum : Math.round(rollingBps(this._byteMarks, now))
+    up.speedBps = fileBps
+    up.speedAt = now
+    up.speed = formatSpeed(fileBps)
     assign(
       up,
-      computeLeftTime(transferredValue, total, up.startTime)
+      etaFromBps(transferredValue, total, fileBps, now)
     )
     up.passedTime = computePassedTime(up.startTime)
-    this.update(up)
+    window.store.updateTransfer?.(transfer.id, up)
   }
 
   cancel = (callback) => {
@@ -437,8 +507,33 @@ export default class TransportAction extends Component {
     if (!sftp) {
       return this.tagTransferError(transfer.id, '会话已断开，无法传输')
     }
+    const cfg = window.store?.config || {}
+    const fileSize = Number(fromFile?.size) || Number(transfer.size) || 0
+    const planned = planFileTransfer(cfg, fileSize)
+    const grant = Number(transfer.assignedConcurrency)
+    const concurrency = grant > 0 ? grant : planned.threads
+    const chunkSize = planned.chunkSize
+    const label = planned.chunked
+      ? `${planned.chunkSizeValue}${planned.chunkSizeUnit} × ${concurrency}`
+      : '不分片'
+    this.sliceInfo = {
+      ...planned,
+      concurrency,
+      chunkSize,
+      label,
+      chunked: planned.chunked && concurrency > 1 || planned.chunked
+    }
+    this.update({
+      chunkSize,
+      concurrency,
+      chunked: !!planned.chunked,
+      chunkSizeValue: planned.chunkSizeValue,
+      chunkSizeUnit: planned.chunkSizeUnit,
+      transferSliceLabel: label
+    })
     const finish = async (arg) => {
       try {
+        // Write to *.electerm.part during transfer; rename/merge to final name here
         if (usePart) {
           await this.finalizePartFile()
         }
@@ -451,7 +546,13 @@ export default class TransportAction extends Component {
       remotePath,
       localPath,
       isDirectory: !!fromFile.isDirectory,
-      options: { mode, startFrom },
+      options: {
+        mode,
+        startFrom,
+        chunkSize,
+        concurrency,
+        poolSize: Math.max(1, Number(cfg.transferConcurrency) || concurrency)
+      },
       onData: this.onData,
       onError: this.onError,
       onEnd: finish

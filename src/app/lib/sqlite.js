@@ -4,10 +4,11 @@
  * Accepts appPath and defaultUserName as parameters to avoid electron dependency
  */
 
-const { resolve } = require('path')
+const { dirname } = require('path')
 const fs = require('fs')
 const uid = require('../common/uid')
 const { DatabaseSync } = require('node:sqlite')
+const { getResolvedDbPaths } = require('./db-paths-config')
 
 // Tables whose stored data values should be encrypted at rest
 const ENC_TABLES = new Set(['bookmarks', 'profiles', 'data', 'history', 'terminalCommandHistory', 'aiChatHistory'])
@@ -19,22 +20,25 @@ const DATA_ENC_ID = 'userConfig'
 const ENC_PREFIX = 'enc:'
 
 function createDb (appPath, defaultUserName, { enc, dec } = {}) {
-  const appDataPath = process.env.DATA_PATH || resolve(appPath, 'electerm')
+  const resolved = getResolvedDbPaths()
+  const {
+    appDataPath,
+    mainDbPath,
+    dataDbPath
+  } = resolved
+  const dbFolder = dirname(mainDbPath)
+  const dataFolder = dirname(dataDbPath)
 
   if (!fs.existsSync(appDataPath)) {
     fs.mkdirSync(appDataPath, { recursive: true })
   }
-
-  // Define database folder and paths for two database files
-  const dbFolder = resolve(appDataPath, 'users', defaultUserName)
-  const mainDbPath = resolve(dbFolder, 'electerm.db')
-  const dataDbPath = resolve(dbFolder, 'electerm_data.db')
-
-  // Ensure parent directory exists
   if (!fs.existsSync(dbFolder)) {
     fs.mkdirSync(dbFolder, { recursive: true })
   }
-  // Create two database instances
+  if (!fs.existsSync(dataFolder)) {
+    fs.mkdirSync(dataFolder, { recursive: true })
+  }
+  // Create two database instances (paths overridable via db-paths.json)
   const mainDb = new DatabaseSync(mainDbPath)
   const dataDb = new DatabaseSync(dataDbPath)
 
@@ -61,7 +65,8 @@ function createDb (appPath, defaultUserName, { enc, dec } = {}) {
     'opsApprovalRules',
     'opsApprovalWhitelist',
     'transferHistory',
-    'fileTransfers'
+    'fileTransfers',
+    'localKv'
   ]
 
   // Create tables in appropriate databases
@@ -106,7 +111,15 @@ function createDb (appPath, defaultUserName, { enc, dec } = {}) {
   function toDoc (row, dbName) {
     if (!row) return null
     const shouldDec = dec && shouldEncForRow(dbName, row._id)
-    const raw = shouldDec ? decryptData(row.data) : row.data
+    let raw = row.data
+    try {
+      raw = shouldDec ? decryptData(row.data) : row.data
+    } catch (e) {
+      console.error(`Error decrypting row ${row._id}:`, e.message)
+      return {
+        _id: row._id
+      }
+    }
     let r = {}
     try {
       r = JSON.parse(raw || '{}')
@@ -131,7 +144,7 @@ function createDb (appPath, defaultUserName, { enc, dec } = {}) {
     }
   }
 
-  async function dbAction (dbName, op, ...args) {
+  function dbActionSync (dbName, op, ...args) {
     if (op === 'compactDatafile') {
       return
     }
@@ -195,9 +208,54 @@ function createDb (appPath, defaultUserName, { enc, dec } = {}) {
     }
   }
 
+  // Keep Promise API for existing callers that use .then / .catch
+  async function dbAction (dbName, op, ...args) {
+    return dbActionSync(dbName, op, ...args)
+  }
+
+  function localKvGet (key) {
+    const doc = dbActionSync('localKv', 'findOne', { _id: String(key) })
+    if (!doc || doc.value === undefined || doc.value === null) return null
+    return String(doc.value)
+  }
+
+  function localKvSet (key, value) {
+    dbActionSync('localKv', 'insert', {
+      _id: String(key),
+      value: value == null ? '' : String(value)
+    })
+    return true
+  }
+
+  function localKvRemove (key) {
+    return dbActionSync('localKv', 'remove', { _id: String(key) })
+  }
+
+  function localKvKeys () {
+    const rows = dbActionSync('localKv', 'find') || []
+    return rows.map(r => r._id).filter(Boolean)
+  }
+
+  function getDbPaths () {
+    return {
+      engine: 'sqlite',
+      ...getResolvedDbPaths(),
+      appDataPath,
+      dbFolder,
+      mainDbPath,
+      dataDbPath
+    }
+  }
+
   return {
     dbAction,
-    tables
+    dbActionSync,
+    tables,
+    getDbPaths,
+    localKvGet,
+    localKvSet,
+    localKvRemove,
+    localKvKeys
   }
 }
 

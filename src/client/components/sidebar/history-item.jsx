@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef } from 'react'
 import createTitle, { createTitleWithTag } from '../../common/create-title'
 import { resolveHistoryTitle, historyIdentity } from '../../common/unique-tab-title'
 import { DeleteOutlined, BookFilled } from '@ant-design/icons'
-import { refsStatic } from '../common/ref'
+import { refsStatic, closeAddMenus } from '../common/ref'
 
 export default function HistoryItem (props) {
   const { store } = window
@@ -17,6 +17,8 @@ export default function HistoryItem (props) {
     }
     timeoutRef.current = setTimeout(() => {
       store.onSelectHistory(item.tab)
+      refsStatic.get('menu-btn')?.closeMenu?.()
+      closeAddMenus()
     }, 10)
   }, [item.tab])
 

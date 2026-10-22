@@ -2,7 +2,16 @@
  * file transfer list related functions
  */
 
+import { createElement } from 'react'
 import uid from '../common/uid'
+import message from '../components/common/message'
+import {
+  resolveConflictsBeforeAdd,
+  warnIfDownloadPathBad,
+  isLocalDirAvailable
+} from '../common/transfer-dest-guard'
+import { getFolderFromFilePath } from '../components/sftp/file-read'
+import { typeMap } from '../common/constants'
 
 const { assign } = Object
 
@@ -25,6 +34,48 @@ function ensureTransferNames (t) {
   return t
 }
 
+async function warnLocalDestParents (items) {
+  const dirs = new Set()
+  for (const item of items || []) {
+    if (item.typeTo !== typeMap.local) {
+      continue
+    }
+    const full = item.toPathReal || item.toPath
+    if (!full) {
+      continue
+    }
+    const { path: dir } = getFolderFromFilePath(full, false)
+    if (dir) {
+      dirs.add(dir)
+    }
+  }
+  for (const dir of dirs) {
+    const ok = await isLocalDirAvailable(dir)
+    if (!ok) {
+      message.warning(createElement(
+        'span',
+        null,
+        `目标文件夹不可用：${dir}。`,
+        createElement(
+          'a',
+          {
+            className: 'transfer-toast-link',
+            href: '#',
+            onClick: (e) => {
+              e.preventDefault()
+              e.stopPropagation()
+              window.store.openDownloadPathSetting?.()
+            }
+          },
+          '前往设置 / 修改默认下载目录'
+        )
+      ), 6)
+      return false
+    }
+  }
+  return true
+}
+
 export default Store => {
   Store.prototype.handleTransferTab = function (tab) {
     window.store.transferTab = tab
@@ -43,14 +94,56 @@ export default Store => {
   }
 
   Store.prototype.addTransferList = function (items) {
-    // console.log('addTransferList', JSON.stringify(items, null, 2))
-    const { fileTransfers } = window.store
+    if (!items?.length) {
+      return
+    }
     const transferBatch = uid()
     const nextItems = items.map(t => {
       t.transferBatch = transferBatch
       return ensureTransferNames(t)
     })
-    fileTransfers.push(...nextItems)
+
+    // Async guards: path health + dest conflict — then push + toast
+    ;(async () => {
+      await warnIfDownloadPathBad()
+      const parentOk = await warnLocalDestParents(nextItems)
+      if (!parentOk) {
+        // still allow enqueue — user may fix path via 修改目标路径
+      }
+      const resolved = await resolveConflictsBeforeAdd(nextItems)
+      if (!resolved) {
+        message.info('已取消加入传输队列')
+        return
+      }
+      if (!resolved.length) {
+        message.info('没有可加入的文件（均已跳过）')
+        return
+      }
+      const { fileTransfers } = window.store
+      fileTransfers.push(...resolved)
+      const n = resolved.length
+      message.info(createElement(
+        'span',
+        { className: 'transfer-added-toast' },
+        `已加入传输队列（${n}）· `,
+        createElement(
+          'a',
+          {
+            className: 'transfer-toast-link',
+            href: '#',
+            onClick: (e) => {
+              e.preventDefault()
+              e.stopPropagation()
+              window.store.openTransferPanel?.()
+            }
+          },
+          '点击查看传输记录'
+        )
+      ), 3)
+    })().catch(err => {
+      console.error('[addTransferList]', err)
+      message.error('加入传输队列失败')
+    })
   }
 
   Store.prototype.pauseAll = function () {

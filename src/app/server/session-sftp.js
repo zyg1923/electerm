@@ -67,12 +67,21 @@ class Sftp extends TerminalBase {
     this.enableSsh = initOptions.enableSsh
     try {
       const sftp = await new Promise((resolve, reject) => {
-        conn.sftp((err, sftp) => {
-          if (err) {
-            return reject(err)
-          }
-          resolve(sftp)
-        })
+        const timer = setTimeout(() => {
+          reject(new Error('SFTP channel open timed out'))
+        }, 8000)
+        try {
+          conn.sftp((err, sftp) => {
+            clearTimeout(timer)
+            if (err) {
+              return reject(err)
+            }
+            resolve(sftp)
+          })
+        } catch (err) {
+          clearTimeout(timer)
+          reject(err)
+        }
       })
       this.sftp = sftp
     } catch (err) {
@@ -398,13 +407,34 @@ class Sftp extends TerminalBase {
   list (remotePath) {
     return new Promise((resolve, reject) => {
       const { sftp } = this
+      if (!sftp || typeof sftp.readdir !== 'function') {
+        reject(new Error('SFTP is not ready'))
+        return
+      }
+      let settled = false
+      const finish = (err, value) => {
+        if (settled) {
+          return
+        }
+        settled = true
+        clearTimeout(timer)
+        if (err) {
+          reject(err)
+        } else {
+          resolve(value)
+        }
+      }
+      const timer = setTimeout(() => {
+        finish(new Error('SFTP list timed out'))
+      }, 12000)
 
       sftp.readdir(remotePath, (err, list) => {
         if (err) {
-          return reject(err)
+          return finish(err)
         }
+        try {
         const reg = /-/g
-        const items = list.map(item => {
+        const items = (list || []).map(item => {
           const {
             filename,
             longname = '',
@@ -437,7 +467,10 @@ class Sftp extends TerminalBase {
             group: gid
           }
         })
-        resolve(items)
+        finish(null, items)
+        } catch (e) {
+          finish(e)
+        }
       })
     })
   }
@@ -529,10 +562,34 @@ class Sftp extends TerminalBase {
   realpath (remotePath) {
     return new Promise((resolve, reject) => {
       const { sftp } = this
-      sftp.realpath(remotePath, (err, target) => {
-        if (err) reject(err)
-        else resolve(target)
-      })
+      if (!sftp || typeof sftp.realpath !== 'function') {
+        reject(new Error('SFTP is not ready'))
+        return
+      }
+      let settled = false
+      const finish = (err, value) => {
+        if (settled) {
+          return
+        }
+        settled = true
+        clearTimeout(timer)
+        if (err) {
+          reject(err)
+        } else {
+          resolve(value)
+        }
+      }
+      const timer = setTimeout(() => {
+        finish(new Error('SFTP realpath timed out'))
+      }, 8000)
+      try {
+        sftp.realpath(remotePath, (err, target) => {
+          if (err) finish(err)
+          else finish(null, target)
+        })
+      } catch (err) {
+        finish(err)
+      }
     })
   }
 

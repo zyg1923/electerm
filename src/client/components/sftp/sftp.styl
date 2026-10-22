@@ -55,6 +55,7 @@
   z-index 20
   background var(--main)
   border-bottom 1px solid var(--border)
+  user-select none
 .sftp-panel-toggle
   display inline-flex
   align-items center
@@ -112,26 +113,31 @@
   overflow hidden
 .sftp-title-wrap
   position relative
+  user-select none
 .sftp-panel-title
   display flex
   align-items center
   justify-content space-between
   gap 8px
+  user-select none
 .sftp-panel-title-text
   min-width 0
   flex 1
+  user-select none
 .sftp-panel-title-ops
   display inline-flex
   align-items center
   flex-shrink 0
   flex-wrap wrap
   z-index 2
+  user-select none
 .sftp-view-controls
   display inline-flex
   align-items center
   flex-wrap wrap
   gap 8px
   margin-right 8px
+  user-select none
 .sftp-view-bar
   display flex
   flex-wrap wrap
@@ -140,11 +146,13 @@
   padding 4px 8px 6px
   border-bottom 1px solid var(--border)
   background var(--main)
+  user-select none
 .sftp-view-btn
   cursor pointer
   font-size 16px
   padding 2px
   color var(--text)
+  user-select none
   &:hover
     color var(--primary)
   &.active
@@ -152,6 +160,12 @@
 .sftp-tree-depth
   width 76px
   min-width 76px
+.sftp-hierarchy-ext-icon
+  width 16px
+  height 16px
+  display block
+  object-fit contain
+  vertical-align middle
 .sftp-item
   position relative
   z-index 3
@@ -271,9 +285,11 @@
   overflow hidden
   white-space nowrap
   text-overflow ellipsis
+  user-select none
 
 .sftp-file-table-header
   height 30px
+  user-select none
 .sftp-table
   z-index 2
   &:hover
@@ -385,10 +401,40 @@
   flex 1
   min-width 0
   padding-right 22px
+.sftp-table-content
+  outline none
 .sftp-tree-content
+  outline none
   .virtual-file
     .sftp-item
       height 100%
+.sftp-speed-mark
+  background #ffe58f
+  color #1f1f1f
+  border-radius 2px
+  padding 0 1px
+.sftp-speed-pop
+  position absolute
+  right 10px
+  bottom 10px
+  z-index 8
+  padding 2px 8px
+  border-radius 4px
+  background var(--main)
+  border 1px solid var(--primary)
+  color var(--text)
+  font-size 12px
+  line-height 20px
+  pointer-events none
+  box-shadow 0 2px 8px rgba(0, 0, 0, 0.18)
+.sftp-speed-on
+  .sftp-item.sftp-speed-miss
+    opacity 0.38
+  .sftp-item.sftp-speed-hit
+    .sftp-tree-row,
+    .file-props-div
+      background-color var(--primary)
+      color var(--primary-contrast)
 .sftp-file-info-btn
   position absolute
   right 4px

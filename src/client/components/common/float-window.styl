@@ -89,3 +89,52 @@
   color var(--text)
   display flex
   flex-direction column
+
+.float-window-extra
+  display flex
+  align-items center
+  gap 6px
+  margin-right 8px
+  flex-shrink 0
+
+.float-window.is-resizable
+  // keep body scroll clipped, but resize grips must stay hittable on edges
+  overflow visible
+
+.float-window.is-resizable .float-window-body
+  overflow auto
+  border-radius 0 0 6px 6px
+
+.float-window-resize
+  position absolute
+  z-index 80
+  background transparent
+  pointer-events auto
+  &.edge-e
+    top 40px
+    right -4px
+    width 10px
+    bottom 10px
+    cursor ew-resize
+  &.edge-s
+    left 0
+    right 10px
+    bottom -4px
+    height 10px
+    cursor ns-resize
+  &.edge-se
+    right -4px
+    bottom -4px
+    width 18px
+    height 18px
+    cursor nwse-resize
+    &:before
+      content ''
+      position absolute
+      right 4px
+      bottom 4px
+      width 8px
+      height 8px
+      border-right 2px solid var(--text)
+      border-bottom 2px solid var(--text)
+      opacity 0.55

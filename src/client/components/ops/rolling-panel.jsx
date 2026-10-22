@@ -3,6 +3,7 @@
  */
 
 import { useRef, useState } from 'react'
+import { useOpsState } from './ops-form-state'
 import {
   Button,
   Input,
@@ -28,10 +29,10 @@ export default function RollingPanel () {
   const { selectedTabIds, listProps } = useOpsTabSelect(
     window.store.batchInputSelectedTabIds || []
   )
-  const [command, setCommand] = useState('')
-  const [strategy, setStrategy] = useState(opsStrategy.rolling)
-  const [maxConcurrency, setMaxConcurrency] = useState(1)
-  const [failPolicy, setFailPolicy] = useState(opsFailPolicy.stop)
+  const [command, setCommand] = useOpsState('rolling.command', '')
+  const [strategy, setStrategy] = useOpsState('rolling.strategy', opsStrategy.rolling)
+  const [maxConcurrency, setMaxConcurrency] = useOpsState('rolling.maxConcurrency', 1)
+  const [failPolicy, setFailPolicy] = useOpsState('rolling.failPolicy', opsFailPolicy.stop)
   const [snapshot, setSnapshot] = useState(null)
   const [liveOut, setLiveOut] = useState('')
   const engineRef = useRef(null)

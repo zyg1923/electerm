@@ -41,27 +41,44 @@ function getPort (fromPort = MIN_PORT) {
 }
 
 async function runSessionServer (type, port) {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
+    let settled = false
+    const finish = (err, value) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      if (err) reject(err)
+      else resolve(value)
+    }
+    const timer = setTimeout(() => {
+      try { child.kill() } catch (e) {}
+      finish(new Error(`session-server start timeout on ${port}`))
+    }, 20000)
+
     const cleanEnv = Object.assign({}, process.env)
     delete cleanEnv.ELECTRON_RUN_AS_NODE
     const child = fork(path.resolve(__dirname, './session-server.js'), {
       env: Object.assign(
+        {},
+        cleanEnv,
         {
-          wsPort: port,
-          type
-        },
-        cleanEnv
+          wsPort: String(port),
+          type,
+          tokenElecterm: cleanEnv.tokenElecterm || process.env.tokenElecterm,
+          electermHost: cleanEnv.electermHost || process.env.electermHost || '127.0.0.1'
+        }
       ),
       cwd: process.cwd()
-    }, (error, stdout, stderr) => {
-      if (error || stderr) {
-        console.error('Error in session server:', error || stderr)
-        throw error || stderr
-      }
+    })
+    child.once('exit', (code, signal) => {
+      finish(new Error(`session-server exited before ready: code=${code} signal=${signal}`))
+    })
+    child.on('error', (err) => {
+      finish(err || new Error('session-server spawn error'))
     })
     child.on('message', (m) => {
       if (m && m.serverInited) {
-        resolve(child)
+        finish(null, child)
       }
     })
   })
@@ -204,7 +221,7 @@ exports.terminal = async function (initOptions, ws, uid) {
         id: uid,
         action: 'create-terminal',
         body: initOptions
-      })
+      }, (Number(initOptions.readyTimeout) > 0 ? Number(initOptions.readyTimeout) : 50000) + 20000)
     } catch (err) {
       child.kill()
       throw err

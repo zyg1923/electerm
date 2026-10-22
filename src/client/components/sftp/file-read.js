@@ -7,6 +7,12 @@ import { isWin } from '../../common/constants'
 import resolve, { normalizeWinLocalPath, osResolve } from '../../common/resolve'
 
 export const getFileExt = fileName => {
+  if (typeof fileName !== 'string') {
+    return {
+      base: String(fileName || ''),
+      ext: ''
+    }
+  }
   if (/^\\\\(?:wsl\$|wsl\.localhost)\\/.test(fileName)) {
     return {
       base: fileName,
@@ -142,30 +148,36 @@ export const listLocalDirectory = async (dirPath) => {
     try {
       const items = await window.fs.readdirWithStats(listedPath)
       if (Array.isArray(items)) {
-        return items.map(item => ({
-          size: item.size,
-          accessTime: item.accessTime,
-          modifyTime: item.modifyTime,
-          mode: item.mode,
-          owner: item.owner,
-          group: item.group,
-          type: 'local',
-          path: listedPath,
-          name: item.name,
-          ...getFileExt(item.name),
-          id: generate(),
-          isDirectory: !!item.isDirectory,
-          isSymbolicLink: !!item.isSymbolicLink,
-          target: item.target || '',
-          hasChildren: item.isDirectory ? item.hasChildren !== false : false,
-          fullPath: osResolve(listedPath, item.name)
-        }))
+        return items.map(item => {
+          const name = typeof item?.name === 'string' ? item.name : String(item?.name ?? '')
+          return {
+            size: Number(item.size) || 0,
+            accessTime: Number(item.accessTime) || 0,
+            modifyTime: Number(item.modifyTime) || 0,
+            mode: item.mode,
+            owner: item.owner,
+            group: item.group,
+            type: 'local',
+            path: listedPath,
+            name,
+            ...getFileExt(name),
+            id: generate(),
+            isDirectory: !!item.isDirectory,
+            isSymbolicLink: !!item.isSymbolicLink,
+            target: item.target || '',
+            hasChildren: item.isDirectory ? item.hasChildren !== false : false,
+            fullPath: osResolve(listedPath, name)
+          }
+        })
       }
     } catch (e) {
       console.debug(e)
     }
   }
   const names = await window.fs.readdirAsync(listedPath)
+  if (!Array.isArray(names)) {
+    return []
+  }
   const results = await Promise.all(
     names.map(name => {
       const p = resolve(listedPath, name)

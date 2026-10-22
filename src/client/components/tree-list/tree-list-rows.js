@@ -131,7 +131,7 @@ export function buildVisibleTreeRows ({
   }
 
   for (const group of bookmarkGroups || []) {
-    if (isTopLevelGroup(group)) {
+    if (group && typeof group === 'object' && isTopLevelGroup(group)) {
       visitGroup(group)
     }
   }

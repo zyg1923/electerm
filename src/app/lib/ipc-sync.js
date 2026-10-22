@@ -4,7 +4,8 @@
 
 const {
   shell,
-  clipboard
+  clipboard,
+  app
 } = require('electron')
 const log = require('../common/log')
 const constants = require('../common/runtime-constants')
@@ -36,8 +37,44 @@ const isMaximized = () => {
     y === sy
 }
 
+const dbApi = require('./db')
+const {
+  getDefaultDbPaths,
+  getResolvedDbPaths,
+  writeDbPathsConfig,
+  readOpsConfigJson,
+  writeOpsConfigJson
+} = require('./db-paths-config')
+
 module.exports = {
   getStorageKey,
+  getDbPaths: () => {
+    return typeof dbApi.getDbPaths === 'function'
+      ? dbApi.getDbPaths()
+      : getResolvedDbPaths()
+  },
+  getDefaultDbPaths,
+  setDbPaths: (partial = {}) => {
+    // Persist only; active connections keep old paths until restart
+    return writeDbPathsConfig(partial)
+  },
+  readOpsConfigJson: () => readOpsConfigJson(),
+  writeOpsConfigJson: (data) => writeOpsConfigJson(data),
+  localKvGet: (key) => dbApi.localKvGet(key),
+  localKvSet: (key, value) => dbApi.localKvSet(key, value),
+  localKvRemove: (key) => dbApi.localKvRemove(key),
+  localKvKeys: () => dbApi.localKvKeys(),
+  dbAction: (...args) => {
+    if (typeof dbApi.dbActionSync === 'function') {
+      return dbApi.dbActionSync(...args)
+    }
+    const r = dbApi.dbAction(...args)
+    // NeDB returns Promises; sync IPC cannot await them
+    if (r && typeof r.then === 'function') {
+      throw new Error('dbAction sync is only available with sqlite (Node >= 22)')
+    }
+    return r
+  },
   nodePtyCheck: () => {
     try {
       return !!require('node-pty')
@@ -64,7 +101,31 @@ module.exports = {
   join: (...args) => require('path').join(...args),
   basename: (...args) => require('path').basename(...args),
   showItemInFolder: (href) => {
-    shell.showItemInFolder(href)
+    try {
+      const fs = require('fs')
+      const pathMod = require('path')
+      let p = typeof href === 'string' ? href.trim() : ''
+      if (!p) {
+        return false
+      }
+      // Windows: normalize slashes so Explorer accepts the path
+      if (process.platform === 'win32') {
+        p = p.replace(/\//g, '\\')
+      }
+      if (fs.existsSync(p)) {
+        shell.showItemInFolder(p)
+        return true
+      }
+      // File missing (failed transfer etc.): open parent folder if possible
+      const parent = pathMod.dirname(p)
+      if (parent && parent !== p && fs.existsSync(parent)) {
+        shell.openPath(parent)
+        return true
+      }
+      return false
+    } catch (e) {
+      return false
+    }
   },
   openExternal: (url) => {
     shell.openExternal(url)

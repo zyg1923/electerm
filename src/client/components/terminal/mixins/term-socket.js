@@ -177,9 +177,11 @@ export const socketMixin = {
     const r = await createTerm(opts)
       .catch(err => {
         if (!isAutoReconnect) {
-          const text = err.message
-          this.handleError({ message: text, from, srcId })
+          this.setState({ loading: false })
+          this.setStatus(statusMap.error)
+          this.handleError({ message: err.message, from, srcId })
         }
+        return null
       })
     // Guard: component was unmounted while createTerm was pending.
     // The child process is already running; connect briefly to trigger its cleanup.
@@ -193,6 +195,7 @@ export const socketMixin = {
       return
     }
     if (typeof r === 'string' && r.includes('fail')) {
+      this.setState({ loading: false })
       return this.promote()
     }
     if (savePassword) {
@@ -207,10 +210,15 @@ export const socketMixin = {
         return
       }
       this.setStatus(statusMap.error)
+      const isLocal = !tab.host
       this.handleError({
         message: r
-          ? '本地终端已创建但未返回端口，请切换 CMD/PowerShell 后重试'
-          : '本地终端启动失败，请切换 CMD/PowerShell 后重试，或关掉「管理员」',
+          ? (isLocal
+            ? '本地终端已创建但未返回端口，请切换 CMD/PowerShell 后重试'
+            : 'SSH 会话已创建但未返回端口，请关闭标签重连')
+          : (isLocal
+            ? '本地终端启动失败，请切换 CMD/PowerShell 后重试，或关掉「管理员」'
+            : 'SSH 连接失败，请检查主机、端口和认证后重试'),
         from,
         srcId
       })
@@ -342,6 +350,11 @@ export const socketMixin = {
     this.setStatus(
       statusMap.error
     )
+    // Drop stale SFTP session port so file panel cannot keep hitting a dead child
+    try {
+      refs.get('sftp-' + this.props.tab.id)?.onSessionDead?.()
+    } catch (e) {}
+    this.port = null
     if (this.userTypeExit) {
       return this.props.delTab(this.props.tab.id)
     }

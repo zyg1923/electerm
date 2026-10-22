@@ -3,6 +3,7 @@
  */
 
 import { useMemo, useState } from 'react'
+import { useOpsState } from './ops-form-state'
 import {
   Button,
   Form,
@@ -27,19 +28,20 @@ import {
   opsFailPolicy,
   opsStrategy
 } from '../../common/ops-constants'
+import { getItem, setItem } from '../../common/safe-local-storage'
 
 const dangerColor = { safe: 'green', confirm: 'orange', danger: 'red' }
 
 export default function CommandCenterPanel () {
   const { selectedTabIds, listProps } = useOpsTabSelect()
-  const [category, setCategory] = useState('all')
-  const [tplId, setTplId] = useState(builtinTemplates[0]?.id)
-  const [values, setValues] = useState({})
-  const [strategy, setStrategy] = useState(opsStrategy.parallel)
+  const [category, setCategory] = useOpsState('commands.category', 'all')
+  const [tplId, setTplId] = useOpsState('commands.tplId', builtinTemplates[0]?.id)
+  const [values, setValues] = useOpsState('commands.values', {})
+  const [strategy, setStrategy] = useOpsState('commands.strategy', opsStrategy.parallel)
   const [snapshot, setSnapshot] = useState(null)
   const [history, setHistory] = useState(() => {
     try {
-      return JSON.parse(window.localStorage.getItem('ops-cmd-history') || '[]')
+      return JSON.parse(getItem('ops-cmd-history') || '[]')
     } catch (e) {
       return []
     }
@@ -62,7 +64,7 @@ export default function CommandCenterPanel () {
   function saveHistory (entry) {
     const next = [entry, ...history].slice(0, 100)
     setHistory(next)
-    window.localStorage.setItem('ops-cmd-history', JSON.stringify(next))
+    setItem('ops-cmd-history', JSON.stringify(next))
   }
 
   async function run () {
@@ -293,7 +295,12 @@ export default function CommandCenterPanel () {
       <Table
         size='small'
         rowKey='id'
-        pagination={{ pageSize: 5 }}
+        pagination={{
+          pageSize: 10,
+          showSizeChanger: true,
+          pageSizeOptions: ['10', '20', '30', '50', '100'],
+          showTotal: t => `共 ${t} 条`
+        }}
         dataSource={history}
         columns={[
           { title: '时间', dataIndex: 'at', width: 160, render: t => new Date(t).toLocaleString() },

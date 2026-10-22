@@ -4,6 +4,7 @@
 
 const { Tray, Menu, nativeImage, app } = require('electron')
 const { existsSync } = require('fs')
+const { execSync } = require('child_process')
 const { trayIconPath, iconPath, packInfo } = require('../common/runtime-constants')
 const globalState = require('./glob-state')
 const { releaseInstanceLock } = require('./single-instance')
@@ -32,16 +33,109 @@ function showWindow () {
   win.focus()
 }
 
-function restartApp () {
-  // Schedule the new process before this one exits. Closing the window
-  // first quits the app (willQuit) and the new process never starts.
-  // Releasing the single-instance lock lets the new process become primary,
-  // including when this window was started from the dev script.
+/** Kill the Node session/backend child (and its tree on Windows). */
+function killBackend () {
+  const child = globalState.get('child')
+  const pid = (child && child.pid) || globalState.get('childPid')
+  if (child && !child.killed) {
+    try { child.kill('SIGTERM') } catch (e) {}
+  }
+  if (pid) {
+    try {
+      if (process.platform === 'win32') {
+        execSync(`taskkill /pid ${pid} /T /F`, { stdio: 'ignore' })
+      } else {
+        try {
+          process.kill(-pid, 'SIGTERM')
+        } catch (e) {
+          process.kill(pid, 'SIGTERM')
+        }
+      }
+    } catch (e) {
+      try { process.kill(pid) } catch (e2) {}
+    }
+  }
+  globalState.set('childPid', null)
+  globalState.set('child', null)
+  globalState.set('serverInited', false)
+}
+
+/** Hide windows before hard teardown so the user does not see a close flash. */
+function hideWindowsQuietly () {
+  const opsWin = globalState.get('opsWin')
+  if (opsWin && !opsWin.isDestroyed()) {
+    try {
+      if (typeof opsWin.setOpacity === 'function') opsWin.setOpacity(0)
+      opsWin.hide()
+    } catch (e) {}
+  }
+  const win = globalState.get('win')
+  if (win && !win.isDestroyed()) {
+    try {
+      if (typeof win.setOpacity === 'function') win.setOpacity(0)
+      win.setSkipTaskbar(true)
+      win.hide()
+    } catch (e) {}
+  }
+}
+
+function hardRelaunch () {
+  hideWindowsQuietly()
+  killBackend()
+  try {
+    const opsWin = globalState.get('opsWin')
+    if (opsWin && !opsWin.isDestroyed()) {
+      opsWin.destroy()
+    }
+  } catch (e) {}
+  globalState.set('opsWin', null)
   globalState.set('closeAction', '')
   globalState.set('willQuit', true)
   releaseInstanceLock()
   app.relaunch()
   app.exit(0)
+}
+
+/**
+ * Tray / menu restart:
+ * Dev → hard restart via build/restart.js (stop Vite+Electron, start both).
+ * Prod → soft in-place backend restart; hardRelaunch as last resort.
+ */
+function restartApp () {
+  const { softRestart, spawnHardDevRestart } = require('./restart-service')
+  const { isDev } = require('../common/runtime-constants')
+
+  if (isDev) {
+    try {
+      spawnHardDevRestart()
+      // stop.js inside restart.js will kill electron; no soft path
+      return
+    } catch (err) {
+      console.error('[restart] hard restart spawn failed, fallback soft', err)
+    }
+  }
+
+  softRestart()
+    .then(() => {
+      console.log('[restart] soft restart ok')
+      showWindow()
+    })
+    .catch((err) => {
+      console.error('[restart] soft restart failed', err)
+      return softRestart()
+        .then(() => {
+          console.log('[restart] soft restart ok (retry)')
+          showWindow()
+        })
+        .catch((err2) => {
+          console.error('[restart] soft restart retry failed', err2)
+          if (isDev) {
+            showWindow()
+            return
+          }
+          hardRelaunch()
+        })
+    })
 }
 
 function quitApp () {
@@ -102,5 +196,7 @@ module.exports = {
   showWindow,
   hideWindow,
   quitApp,
-  restartApp
+  restartApp,
+  killBackend,
+  hardRelaunch
 }

@@ -72,7 +72,7 @@ async function load () {
         quickConnect: '快速连接',
         transferHistory: '传输历史',
         settingSync: '云同步',
-        dataMigrate: '数据迁移',
+        dataMigrate: '数据库路径',
         export: '导出',
         importFromFile: '从文件导入'
       }

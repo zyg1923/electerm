@@ -6,10 +6,11 @@
 import './highlight.styl'
 
 export default (text, keyword) => {
-  if (!keyword || !text.includes(keyword)) {
-    return text
+  const str = text == null ? '' : String(text)
+  if (!keyword || !str.includes(keyword)) {
+    return text == null ? '' : text
   }
-  const arr = text.split(keyword)
+  const arr = str.split(keyword)
   const len = arr.length
   return arr.reduce((prev, t, i) => {
     return [

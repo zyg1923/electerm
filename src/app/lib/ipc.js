@@ -9,7 +9,8 @@ const {
   dialog,
   powerMonitor,
   globalShortcut,
-  shell
+  shell,
+  nativeImage
 } = require('electron')
 const globalState = require('./glob-state')
 const { hideWindow, showWindow, quitApp, restartApp } = require('./tray')
@@ -47,6 +48,7 @@ const {
   checkProtocolRegistration,
   getPendingDeepLink
 } = require('./deep-link')
+const { workbenchHttpRequest } = require('./workbench-http')
 const {
   packInfo,
   appPath,
@@ -110,12 +112,28 @@ function isExportedIpcFunc (obj, name) {
   return Object.prototype.hasOwnProperty.call(obj, name) && typeof obj[name] === 'function'
 }
 
-// Only the main app window's webContents may use the dynamic IPC bridges. This blocks
-// any other renderer frame (webviews, popups, or an attacker page that navigated the
-// window) from reaching runGlobalAsync / runSync (CWE-863 / CWE-749).
+const {
+  openOpsWindow,
+  closeOpsWindow,
+  focusOpsWindow,
+  isOpsWindowSender
+} = require('./create-ops-window')
+const { pingAppUrl, ensureDevFrontend, softRestart } = require('./restart-service')
+
+// Only BrowserWindows we own may use the dynamic IPC bridges.
+// This blocks webviews / attacker pages (CWE-863 / CWE-749).
 function isTrustedIpcSender (event) {
   const win = globalState.get('win')
-  return !!win && event.sender === win.webContents
+  if (win && !win.isDestroyed() && event.sender === win.webContents) return true
+  if (isOpsWindowSender(event)) return true
+  // Ops / aux windows: match by webContents against any owned BrowserWindow
+  try {
+    return BrowserWindow.getAllWindows().some(w =>
+      w && !w.isDestroyed() && event.sender === w.webContents
+    )
+  } catch (e) {
+    return false
+  }
 }
 
 async function initAppServer () {
@@ -144,6 +162,7 @@ async function initAppServer () {
       }
     })
     globalState.set('serverInited', true)
+    globalState.set('backendPort', config.port)
   }
   globalState.set('config', config)
 }
@@ -222,7 +241,23 @@ function initIpc () {
       quitApp()
     },
     restart: () => {
-      restartApp()
+      const { isDev } = require('../common/runtime-constants')
+      if (isDev) {
+        try {
+          const { spawnHardDevRestart } = require('./restart-service')
+          spawnHardDevRestart()
+          return Promise.resolve(true)
+        } catch (err) {
+          console.error('[restart] hard restart spawn failed', err)
+        }
+      }
+      return softRestart()
+        .then(() => true)
+        .catch((err) => {
+          console.error('[restart] ipc restart failed', err)
+          restartApp()
+          return false
+        })
     },
     setCloseAction: (closeAction = '') => {
       globalState.set('closeAction', closeAction)
@@ -278,12 +313,25 @@ function initIpc () {
           .filter(k => process.env[k] !== undefined)
           .map(k => [k, process.env[k]])
       )
-    }
+    },
+    openOpsWindow: (opts) => openOpsWindow(opts || {}),
+    closeOpsWindow: () => closeOpsWindow(),
+    focusOpsWindow: () => focusOpsWindow(),
+    isOpsWindowOpen: () => {
+      const w = globalState.get('opsWin')
+      return !!(w && !w.isDestroyed())
+    },
+    pingAppUrl: () => pingAppUrl(),
+    ensureDevFrontend: () => ensureDevFrontend(),
+    workbenchHttpRequest: (options) => workbenchHttpRequest(options)
   }
   ipcMain.handle('async', (event, { name, args }) => {
-    if (!isTrustedIpcSender(event) || !isExportedIpcFunc(asyncGlobals, name)) {
-      console.error('[security] blocked IPC call: ' + name)
-      return
+    const trusted = isTrustedIpcSender(event)
+    const exported = isExportedIpcFunc(asyncGlobals, name)
+    if (!trusted || !exported) {
+      console.error('[security] blocked IPC call: ' + name, { trusted, exported })
+      // Reject so renderer .catch / fallback can run (e.g. openOpsWindow → float)
+      return Promise.reject(new Error('blocked IPC call: ' + name))
     }
     return asyncGlobals[name](...args)
   })
@@ -294,6 +342,27 @@ function initIpc () {
   ipcMain.handle('show-save-dialog', async (event, ...args) => {
     const win = BrowserWindow.fromWebContents(event.sender)
     return dialog.showSaveDialog(win, ...args)
+  })
+  ipcMain.on('ondragstart', (event, filePaths) => {
+    if (!isTrustedIpcSender(event)) {
+      return
+    }
+    const paths = (Array.isArray(filePaths) ? filePaths : [filePaths])
+      .map(p => String(p || '').trim())
+      .filter(Boolean)
+    if (!paths.length) {
+      return
+    }
+    const icon = nativeImage.createEmpty()
+    try {
+      if (paths.length === 1) {
+        event.sender.startDrag({ file: paths[0], icon })
+      } else {
+        event.sender.startDrag({ files: paths, icon })
+      }
+    } catch (err) {
+      console.error('[drag] startDrag failed', err)
+    }
   })
 }
 
