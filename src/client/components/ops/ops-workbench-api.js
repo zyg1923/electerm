@@ -162,7 +162,8 @@ async function rawRequest (options) {
   }
   return run('workbenchHttpRequest', {
     timeout: 60000,
-    retries: 1,
+    // 默认不重试：失败一次即可，用户打开对应页再手动重试
+    retries: 0,
     ...options
   })
 }

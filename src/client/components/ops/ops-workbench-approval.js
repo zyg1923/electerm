@@ -23,8 +23,19 @@ export const REAL_START_PROCESS = true
 const LS_DEPT_HEAD = 'ops-workbench-last-dept-head'
 const LS_DEPT_USERS = 'ops-diary-dept-users'
 const LS_LEAVE_TYPES = 'ops-diary-leave-types'
+const LS_COPY_USERS_OT = 'ops-workbench-last-copy-users-ot'
+const LS_COPY_USERS_LEAVE = 'ops-workbench-last-copy-users-leave'
 const PROCESS_KEY_OT = 'work-overtime'
 const PROCESS_KEY_LEAVE = 'leave-apply'
+
+/** Builtin CC defaults (names + workbench ids from leave-apply process). */
+export const DEFAULT_COPY_NAMES_OT = ['尤爽']
+export const DEFAULT_COPY_NAMES_LEAVE = ['王桂荣', '林毅', '尤爽']
+const KNOWN_COPY_USERS = {
+  尤爽: { id: '1622442416548524033', name: '尤爽' },
+  王桂荣: { id: '1622442269546557442', name: '王桂荣' },
+  林毅: { id: '1622441698659840001', name: '林毅' }
+}
 
 /** 午休固定 12:00–13:30，时长计算时按重叠扣减 */
 export const LUNCH_HOURS = 1.5
@@ -88,6 +99,109 @@ export function pickDefaultDeptHead (list = listLocalDeptUsers()) {
     return last
   }
   return arr[0] || null
+}
+
+function copyUsersLsKey (kind) {
+  return kind === 'leave' ? LS_COPY_USERS_LEAVE : LS_COPY_USERS_OT
+}
+
+function normalizeCopyUserList (list = []) {
+  const out = []
+  const seen = new Set()
+  for (const u of Array.isArray(list) ? list : []) {
+    const id = String(u?.id || '').trim()
+    if (!id || seen.has(id)) continue
+    seen.add(id)
+    out.push({
+      id,
+      name: String(u.name || u.realName || u.account || id)
+    })
+  }
+  return out
+}
+
+/**
+ * Last CC list for overtime/leave.
+ * @returns {{ saved: boolean, users: {id:string,name:string}[] }}
+ * saved=false → never submitted, use builtin defaults
+ * saved=true + users=[] → last time cleared, keep empty
+ */
+export function getLastCopyUsers (kind = 'ot') {
+  try {
+    const raw = getItem(copyUsersLsKey(kind))
+    if (!raw) return { saved: false, users: [] }
+    const o = JSON.parse(raw)
+    if (o && o.saved === true) {
+      return { saved: true, users: normalizeCopyUserList(o.users) }
+    }
+    // legacy: bare array means previously saved
+    if (Array.isArray(o)) {
+      return { saved: true, users: normalizeCopyUserList(o) }
+    }
+  } catch (e) {}
+  return { saved: false, users: [] }
+}
+
+export function saveLastCopyUsers (kind = 'ot', users = []) {
+  const next = {
+    saved: true,
+    users: normalizeCopyUserList(users)
+  }
+  try {
+    setItem(copyUsersLsKey(kind), JSON.stringify(next))
+  } catch (e) {}
+  return next
+}
+
+/** Resolve display names against dept list, then known workbench ids. */
+export function resolveCopyUsersByNames (names = [], list = listLocalDeptUsers()) {
+  const arr = Array.isArray(list) ? list : []
+  const out = []
+  const seen = new Set()
+  for (const name of names || []) {
+    const n = String(name || '').trim()
+    if (!n) continue
+    const hit = arr.find(u => String(u.name || '') === n) ||
+      arr.find(u => String(u.name || '').includes(n)) ||
+      KNOWN_COPY_USERS[n] ||
+      null
+    if (!hit?.id) continue
+    const id = String(hit.id)
+    if (seen.has(id)) continue
+    seen.add(id)
+    out.push({
+      id,
+      name: String(hit.name || n)
+    })
+  }
+  return out
+}
+
+/**
+ * Default CC: last submission wins (incl. empty);
+ * first time → OT 尤爽 / leave 王桂荣,林毅,尤爽.
+ */
+export function pickDefaultCopyUsers (kind = 'ot', list = listLocalDeptUsers()) {
+  const last = getLastCopyUsers(kind)
+  if (last.saved) {
+    // re-resolve names against current dept list when possible
+    return last.users.map((u) => {
+      const hit = (Array.isArray(list) ? list : []).find(x => String(x.id) === String(u.id))
+      return hit
+        ? { id: String(hit.id), name: String(hit.name || u.name || '') }
+        : u
+    })
+  }
+  const names = kind === 'leave' ? DEFAULT_COPY_NAMES_LEAVE : DEFAULT_COPY_NAMES_OT
+  return resolveCopyUsersByNames(names, list)
+}
+
+export function formatCopyUserIds (users = []) {
+  return normalizeCopyUserList(users).map(u => u.id).join(',')
+}
+
+export function formatCopyUserNames (users = []) {
+  return normalizeCopyUserList(users).map(u => u.name).join(',')
 }
 
 export function listLocalLeaveTypes () {
@@ -253,6 +367,7 @@ export function buildOvertimeDefaults (entry, auth = getWorkbenchAuth(), setting
   const duration = workDurationHours(startTime, endTime)
   const reason = String(entry.content || entry.title || '').trim()
   const last = getLastDeptHead()
+  const copyUsers = pickDefaultCopyUsers('ot')
   return {
     processKey: PROCESS_KEY_OT,
     sqr: auth.nickName || auth.account || '',
@@ -262,6 +377,9 @@ export function buildOvertimeDefaults (entry, auth = getWorkbenchAuth(), setting
     reason,
     step1_user: last?.id || '',
     step1_userName: last?.name || '',
+    copyUser: formatCopyUserIds(copyUsers),
+    copyUserName: formatCopyUserNames(copyUsers),
+    copyUsers,
     overtimeHours: ot,
     isRest,
     lunchHours: lunchOverlapHours(startTime, endTime),
@@ -283,6 +401,7 @@ export function buildLeaveDefaults (entry, auth = getWorkbenchAuth()) {
   const hours = Math.max(0, Number(entry.leaveHours) || 0)
   const reason = String(entry.content || entry.title || '请假').trim() || '请假'
   const last = pickDefaultDeptHead()
+  const copyUsers = pickDefaultCopyUsers('leave')
   const leaveType = String(
     entry.leaveType ||
     (hours > 0 && hours < 4 ? '小时假' : '事假')
@@ -293,6 +412,9 @@ export function buildLeaveDefaults (entry, auth = getWorkbenchAuth()) {
     reason: hours ? `请假 ${hours}h\n${reason}` : reason,
     step1_user: last?.id || '',
     step1_userName: last?.name || '',
+    copyUser: formatCopyUserIds(copyUsers),
+    copyUserName: formatCopyUserNames(copyUsers),
+    copyUsers,
     leaveHours: hours,
     leaveType
   }
@@ -471,6 +593,15 @@ async function resolveExistingApproval (processKey, dateKey, localProcessId) {
  */
 function buildStartPayload (processDefId, form) {
   const durationNum = Number(form.duration)
+  const copyUsers = Array.isArray(form.copyUsers)
+    ? normalizeCopyUserList(form.copyUsers)
+    : []
+  const copyUser = form.copyUser != null
+    ? String(form.copyUser)
+    : formatCopyUserIds(copyUsers)
+  const copyUserName = form.copyUserName != null
+    ? String(form.copyUserName)
+    : formatCopyUserNames(copyUsers)
   const payload = {
     processId: processDefId,
     sqr: form.sqr,
@@ -479,7 +610,10 @@ function buildStartPayload (processDefId, form) {
     // 以上传时长为准（净工时），勿用结束−开始墙钟时间覆盖
     duration: Number.isFinite(durationNum) ? Math.round(durationNum * 100) / 100 : form.duration,
     reason: form.reason,
-    step1_user: form.step1_user
+    step1_user: form.step1_user,
+    // always send（空字符串=明确不抄送，避免工作台回落到流程默认抄送人）
+    copyUser,
+    copyUserName
   }
   if (form.leaveType) {
     payload.leaveType = form.leaveType
@@ -490,7 +624,6 @@ function buildStartPayload (processDefId, form) {
       payload.endNoon = form.endNoon
     }
   }
-  if (form.copyUser) payload.copyUser = form.copyUser
   return payload
 }
 
@@ -514,6 +647,17 @@ function extractStartedProcessId (body) {
 export async function startApprovalProcess ({ processKey, form }) {
   if (form?.step1_user) {
     saveLastDeptHead({ id: form.step1_user, name: form.step1_userName })
+  }
+  const kind = processKey === PROCESS_KEY_LEAVE ? 'leave' : 'ot'
+  if (Array.isArray(form?.copyUsers)) {
+    saveLastCopyUsers(kind, form.copyUsers)
+  } else if (form && Object.prototype.hasOwnProperty.call(form, 'copyUser')) {
+    const ids = String(form.copyUser || '').split(/[,;\s]+/).filter(Boolean)
+    const names = String(form.copyUserName || '').split(/[,;，]/).map(s => s.trim())
+    saveLastCopyUsers(kind, ids.map((id, i) => ({
+      id,
+      name: names[i] || id
+    })))
   }
   const processDefId = await fetchProcessDefId(processKey)
   if (!processDefId && REAL_START_PROCESS) {

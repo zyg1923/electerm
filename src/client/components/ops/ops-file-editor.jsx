@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Modal, Button, Input, Space, Radio, Checkbox, message } from 'antd'
 import { auto } from 'manate/react'
-import { refsStatic } from '../common/ref'
+import { refs, refsStatic } from '../common/ref'
 import { execCmd } from '../terminal/terminal-apis'
 import { parseViCommand } from './ops-vi'
 import PathField from './path-field'
@@ -24,6 +24,48 @@ function isLocalTab (tabId) {
     return false
   }
   return !(tab.host || tab.type === 'ssh' || tab.type === 'telnet' || tab.type === 'ftp')
+}
+
+/** Prefer SFTP — some sessions have no SSH exec channel. */
+function getSftp (tabId) {
+  if (!tabId) return null
+  return refs.get('sftp-' + tabId)?.sftp || null
+}
+
+/** Kick SFTP attach if needed, then wait briefly for sftp client. */
+async function ensureSftp (tabId, timeoutMs = 4000) {
+  if (!tabId) return null
+  let sftp = getSftp(tabId)
+  if (sftp?.readFile) return sftp
+  const entry = refs.get('sftp-' + tabId)
+  try {
+    entry?.tryAttachSession?.()
+  } catch (_) {}
+  const started = Date.now()
+  while (Date.now() - started < timeoutMs) {
+    sftp = getSftp(tabId)
+    if (sftp?.readFile) return sftp
+    await new Promise(r => setTimeout(r, 200))
+  }
+  return getSftp(tabId)
+}
+
+function assertTextContent (content) {
+  if (content.length > 5 * 1024 * 1024) {
+    throw new Error('文件超过 5MB，拒绝编辑')
+  }
+  if (content.includes('\0')) {
+    throw new Error('检测到二进制文件')
+  }
+  return content
+}
+
+function formatIoError (e) {
+  const msg = String(e?.message || e || '')
+  if (/Exec channel not supported/i.test(msg)) {
+    return '当前会话不支持命令通道，且 SFTP 不可用。请用已连接的 SSH 标签，并确保 SFTP 已打开'
+  }
+  return msg || '读写失败'
 }
 
 function asText (raw) {
@@ -169,21 +211,25 @@ export default auto(function OpsFileEditorModal () {
     setLoading(true)
     try {
       if (!nextContainer && isLocalTab(nextTabId)) {
-        const raw = await window.fs.readFile(nextPath)
-        const content = asText(raw)
-        if (content.length > 5 * 1024 * 1024) {
-          message.error('文件超过 5MB，拒绝编辑')
-          setVisible(false)
-          return
-        }
-        if (content.includes('\0')) {
-          message.error('检测到二进制文件')
-          setVisible(false)
-          return
-        }
+        const content = assertTextContent(asText(await window.fs.readFile(nextPath)))
         loadText(content)
         return
       }
+      // 1) SFTP first（不依赖 exec 通道，隐藏文件如 .env 也可读）
+      if (!nextContainer) {
+        const sftp = await ensureSftp(nextTabId)
+        if (sftp?.readFile) {
+          try {
+            const content = assertTextContent(asText(await sftp.readFile(nextPath)))
+            loadText(content)
+            return
+          } catch (sftpErr) {
+            // SFTP 未就绪时继续走 exec
+            console.debug('ops-file-editor sftp read fallback', sftpErr)
+          }
+        }
+      }
+      // 2) fall back to SSH exec / docker exec
       const expr = remoteExpr(nextPath)
       const readCmd = nextContainer
         ? `docker exec '${String(nextContainer).replace(/'/g, `'\\''`)}' sh -c 'wc -c < ${expr}; head -c 5242880 ${expr}'`
@@ -193,19 +239,14 @@ export default auto(function OpsFileEditorModal () {
       const lines = out.split('\n')
       const size = parseInt(lines[0], 10)
       if (Number.isFinite(size) && size > 5 * 1024 * 1024) {
-        message.error('文件超过 5MB，拒绝编辑')
-        setVisible(false)
-        return
+        throw new Error('文件超过 5MB，拒绝编辑')
       }
-      const content = Number.isFinite(size) ? lines.slice(1).join('\n') : out
-      if (content.includes('\0')) {
-        message.error('检测到二进制文件')
-        setVisible(false)
-        return
-      }
+      const content = assertTextContent(
+        Number.isFinite(size) ? lines.slice(1).join('\n') : out
+      )
       loadText(content)
     } catch (e) {
-      message.error(e.message)
+      message.error(formatIoError(e))
       setVisible(false)
     } finally {
       setLoading(false)
@@ -219,18 +260,40 @@ export default auto(function OpsFileEditorModal () {
     }
     setLoading(true)
     try {
+      const target = path.trim()
       if (!container && isLocalTab(tabId)) {
-        await window.fs.writeFile(path.trim(), text)
+        await window.fs.writeFile(target, text)
         setOrig(text)
         message.success('已保存')
         window.store.addOpsAuditLog({
           action: 'file-edit-save',
-          detail: { path, tabId, local: true }
+          detail: { path: target, tabId, local: true }
         })
         return true
       }
-      const expr = remoteExpr(path.trim())
-      const bak = `${path}.bak.${Date.now()}`
+      const bak = `${target}.bak.${Date.now()}`
+      // 1) SFTP first
+      if (!container) {
+        const sftp = await ensureSftp(tabId)
+        if (sftp?.writeFile) {
+          if (backup && sftp.readFile) {
+            try {
+              const old = await sftp.readFile(target)
+              await sftp.writeFile(bak, asText(old))
+            } catch (_) {}
+          }
+          await sftp.writeFile(target, text)
+          setOrig(text)
+          message.success(backup ? ('已保存（已备份 ' + bak + '）') : '已保存')
+          window.store.addOpsAuditLog({
+            action: 'file-edit-save',
+            detail: { path: target, tabId, bak, via: 'sftp' }
+          })
+          return true
+        }
+      }
+      // 2) fall back to exec
+      const expr = remoteExpr(target)
       const tmp = `/tmp/electerm-edit-${Date.now()}.tmp`
       const b64 = window.btoa(unescape(encodeURIComponent(text)))
       let cmd
@@ -259,11 +322,11 @@ export default auto(function OpsFileEditorModal () {
       message.success(container ? '已写入容器' : (backup ? ('已保存（已备份 ' + bak + '）') : '已保存'))
       window.store.addOpsAuditLog({
         action: 'file-edit-save',
-        detail: { path, tabId, bak, container }
+        detail: { path: target, tabId, bak, container }
       })
       return true
     } catch (e) {
-      message.error(e.message || String(e))
+      message.error(formatIoError(e))
       return false
     } finally {
       setLoading(false)

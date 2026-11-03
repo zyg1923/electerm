@@ -4,13 +4,14 @@
  * Rules:
  * - Missing-day judgment ignores rest days (weekends / holidays).
  * - Upload never skips rest days: if a local diary exists with real content, sync it.
- * - After local save without send: listen workbench records; still missing → 未同步.
+ * - Sync only on explicit user action (打开日志页 / 传输)，不后台轮询重试。
  */
 
 import { message } from 'antd'
 import {
   fillMissingDiaryEntries,
   hasDiaryUploadableContent,
+  isRemoteDailyIdTaken,
   listDiaryEntries,
   listUnsyncedWrittenEntries,
   markDiaryTransferred,
@@ -32,16 +33,6 @@ import {
   pickDefaultProject,
   setLastProjectId
 } from './ops-diary-projects'
-
-const LISTEN_ATTEMPTS = 3
-const LISTEN_GAP_MS = 8000
-const LISTEN_START_DELAY_MS = 2000
-/** in-flight listen jobs by diary id */
-const listenJobs = new Map()
-
-function sleep (ms) {
-  return new Promise(resolve => setTimeout(resolve, ms))
-}
 
 /**
  * Entries to push to workbench in [from,to] (optional range = all).
@@ -66,33 +57,29 @@ export async function listenDiaryRemoteOnce (entry) {
   const found = await findExistingDaily(latest)
   if (found.exists && (found.remoteId || isValidRemoteDailyId(latest.remoteDailyId))) {
     const rid = found.remoteId || String(latest.remoteDailyId)
+    // 远程 id 已被其它本地日志占用（常见于改日期后仍挂着旧 remoteDailyId）→ 不当作已同步
+    if (isRemoteDailyIdTaken(rid, latest.id)) {
+      return { synced: false, conflict: true, remoteId: rid }
+    }
     markDiaryTransferred(latest, rid)
     return { synced: true, remoteId: rid }
   }
   return { synced: false }
 }
 
-/**
- * Poll workbench history a few times; if still absent → mark 未同步.
- */
-export async function listenDiaryUntilSyncedOrMark (entry, {
-  attempts = LISTEN_ATTEMPTS,
-  gapMs = LISTEN_GAP_MS
-} = {}) {
+/** One-shot listen (no multi-attempt loop). */
+export async function listenDiaryUntilSyncedOrMark (entry) {
   if (!entry?.id) return { synced: false }
-  for (let i = 0; i < attempts; i++) {
-    const cur = listDiaryEntries().find(x => x.id === entry.id) || entry
-    if (cur.transferred) {
-      return { synced: true, remoteId: cur.remoteDailyId || null }
-    }
-    try {
-      const r = await listenDiaryRemoteOnce(cur)
-      if (r.synced) return r
-      if (r.skipped) return r
-    } catch (err) {
-      console.debug('diary remote listen failed', cur.date, err)
-    }
-    if (i < attempts - 1) await sleep(gapMs)
+  const cur = listDiaryEntries().find(x => x.id === entry.id) || entry
+  if (cur.transferred) {
+    return { synced: true, remoteId: cur.remoteDailyId || null }
+  }
+  try {
+    const r = await listenDiaryRemoteOnce(cur)
+    if (r.synced) return r
+    if (r.skipped) return r
+  } catch (err) {
+    console.debug('diary remote listen failed', cur.date, err)
   }
   const last = listDiaryEntries().find(x => x.id === entry.id) || entry
   if (!last.transferred && hasDiaryUploadableContent(last)) {
@@ -102,49 +89,17 @@ export async function listenDiaryUntilSyncedOrMark (entry, {
 }
 
 /**
- * After save without send: start background listen (debounced per id).
+ * @deprecated 保存后不再自动后台监听；保留空实现以免旧调用报错。
  */
-export function scheduleDiaryRemoteListen (entry) {
-  if (!entry?.id || entry.transferred) return
-  if (!hasDiaryUploadableContent(entry)) return
-  const prev = listenJobs.get(entry.id)
-  if (prev?.timer) clearTimeout(prev.timer)
-  if (prev?.abort) prev.abort.cancelled = true
-  const abort = { cancelled: false }
-  const timer = setTimeout(() => {
-    listenJobs.set(entry.id, { abort, timer: null })
-    listenDiaryUntilSyncedOrMark(entry).finally(() => {
-      const cur = listenJobs.get(entry.id)
-      if (cur?.abort === abort) listenJobs.delete(entry.id)
-    })
-  }, LISTEN_START_DELAY_MS)
-  listenJobs.set(entry.id, { abort, timer })
+export function scheduleDiaryRemoteListen () {
+  // no-op: 用户打开日志页 / 点传输时再请求工作台
 }
 
 /**
- * Light background reconcile for a few pending rows (period host poll).
+ * @deprecated 周期宿主不再后台 reconcile；保留空实现。
  */
-export async function reconcileUnsyncedDiaries ({ limit = 5, minAgeMs = 60 * 1000 } = {}) {
-  const now = Date.now()
-  const pending = listPendingUploadEntries()
-    .filter(e => {
-      const checked = Number(e.syncCheckedAt) || 0
-      return !checked || (now - checked >= minAgeMs)
-    })
-    .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
-    .slice(0, limit)
-  let synced = 0
-  for (const e of pending) {
-    if (listenJobs.has(e.id)) continue
-    try {
-      const r = await listenDiaryRemoteOnce(e)
-      if (r.synced) synced++
-      else if (!r.skipped) markDiaryUnsynced(e)
-    } catch (err) {
-      console.debug('reconcile unsynced failed', e.date, err)
-    }
-  }
-  return { checked: pending.length, synced }
+export async function reconcileUnsyncedDiaries () {
+  return { checked: 0, synced: 0 }
 }
 
 /**
@@ -161,15 +116,27 @@ export async function syncDiaryEntryToWorkbench (entry) {
     throw new Error('请先填写日志内容')
   }
   const found = await findExistingDaily(entry)
-  const knownId = isValidRemoteDailyId(entry.remoteDailyId)
+  let knownId = isValidRemoteDailyId(entry.remoteDailyId)
     ? String(entry.remoteDailyId)
     : found.remoteId
+  // 改日期后残留的 remoteDailyId 若已被其它行占用，强制新建，避免两天共用一个远程 id
+  if (knownId && isRemoteDailyIdTaken(knownId, entry.id)) {
+    knownId = undefined
+  }
+  // findExisting 命中但已被其它本地行占用 → 也走新建
+  if (found.remoteId && isRemoteDailyIdTaken(found.remoteId, entry.id)) {
+    knownId = undefined
+  }
   const body = await submitDaily({
     ...entry,
     id: undefined,
     remoteDailyId: knownId || undefined
   })
-  const rid = body?.__remoteDailyId || knownId || found.remoteId
+  const rid = body?.__remoteDailyId || knownId || (
+    found.remoteId && !isRemoteDailyIdTaken(found.remoteId, entry.id)
+      ? found.remoteId
+      : undefined
+  )
   markDiaryTransferred(entry, rid)
   if (entry.projectId) setLastProjectId(entry.projectId)
   return rid ? String(rid) : null

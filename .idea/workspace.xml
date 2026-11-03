@@ -5,148 +5,30 @@
   </component>
   <component name="ChangeListManager">
     <list default="true" id="41630144-c123-4a86-870c-ce91bf9e1ab7" name="更改" comment="1">
+      <change beforePath="$PROJECT_DIR$/.idea/electerm.iml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/electerm.iml" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/build/bin/copy.js" beforeDir="false" afterPath="$PROJECT_DIR$/build/bin/copy.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/build/bin/prepare.js" beforeDir="false" afterPath="$PROJECT_DIR$/build/bin/prepare.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/package.json" beforeDir="false" afterPath="$PROJECT_DIR$/package.json" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/app/common/default-setting.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/app/common/default-setting.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/app/lib/create-app.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/app/lib/create-app.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/app/lib/create-window.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/app/lib/create-window.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/app/lib/error-page.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/app/lib/error-page.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/app/lib/fs.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/app/lib/fs.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/app/lib/get-port.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/app/lib/get-port.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/app/lib/glob-state.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/app/lib/glob-state.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/app/lib/init-server.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/app/lib/init-server.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/app/lib/ipc-sync.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/app/lib/ipc-sync.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/app/lib/ipc.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/app/lib/ipc.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/app/lib/lodash.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/app/lib/lodash.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/app/lib/nedb.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/app/lib/nedb.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/app/lib/on-close.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/app/lib/on-close.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/app/lib/sqlite.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/app/lib/sqlite.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/app/lib/tray.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/app/lib/tray.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/app/preload/preload.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/app/preload/preload.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/app/server/fetch.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/app/server/fetch.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/app/server/session-process.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/app/server/session-process.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/app/server/session-server.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/app/server/session-server.js" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/app/common/constants.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/app/common/constants.js" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/src/app/server/session-sftp.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/app/server/session-sftp.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/app/server/transfer.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/app/server/transfer.js" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/src/client/common/constants.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/common/constants.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/common/db.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/common/db.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/common/default-setting.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/common/default-setting.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/common/error-handler.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/common/error-handler.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/common/fetch-from-server.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/common/fetch-from-server.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/common/get-category-color.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/common/get-category-color.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/common/pre.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/common/pre.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/common/safe-local-storage.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/common/safe-local-storage.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/common/setting-list.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/common/setting-list.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/common/sftp.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/common/sftp.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/common/ws.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/common/ws.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/ai/ai-chat-session.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/ai/ai-chat-session.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/ai/ai-config.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/ai/ai-config.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/ai/ai-output.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/ai/ai-output.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/bookmark-form/common/category-select.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/bookmark-form/common/category-select.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/bookmark-form/common/color-picker.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/bookmark-form/common/color-picker.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/bookmark-form/common/color-picker.styl" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/bookmark-form/common/color-picker.styl" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/bookmark-form/common/encodes.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/bookmark-form/common/encodes.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/bookmark-form/common/ssh-auth-selector.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/bookmark-form/common/ssh-auth-selector.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/common/float-window.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/common/float-window.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/common/float-window.styl" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/common/float-window.styl" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/common/highlight.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/common/highlight.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/common/input-confirm-common.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/common/input-confirm-common.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/common/message.styl" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/common/message.styl" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/common/modal.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/common/modal.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/common/modal.styl" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/common/modal.styl" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/common/notification.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/common/notification.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/common/notification.styl" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/common/notification.styl" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/common/ref.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/common/ref.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/common/show-item.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/common/show-item.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/file-transfer/transfer-speed-format.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/file-transfer/transfer-speed-format.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/file-transfer/transfer.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/file-transfer/transfer.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/file-transfer/transports-action-store.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/file-transfer/transports-action-store.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/footer/footer-entry.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/footer/footer-entry.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/footer/footer.styl" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/footer/footer.styl" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/layout/layouts.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/layout/layouts.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/main/main.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/main/main.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/ops/command-center-panel.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/ops/command-center-panel.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/ops/config-diff-panel.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/ops/config-diff-panel.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/ops/distribute-panel.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/ops/distribute-panel.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/ops/docker-panel.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/ops/docker-panel.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/ops/history-panel.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/ops/history-panel.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/ops/light-code-extra.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/ops/light-code-extra.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/ops/light-code-panel.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/ops/light-code-panel.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/ops/ops-center.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/ops/ops-center.jsx" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/client/components/ops/machine-status-engine.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/ops/machine-status-engine.js" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/src/client/components/ops/ops-center.styl" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/ops/ops-center.styl" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/ops/ops-diary-calendar.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/ops/ops-diary-calendar.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/ops/ops-diary-io.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/ops/ops-diary-io.js" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/src/client/components/ops/ops-diary-panel.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/ops/ops-diary-panel.jsx" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/client/components/ops/ops-diary-schedule-host.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/ops/ops-diary-schedule-host.jsx" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/client/components/ops/ops-diary-sync.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/ops/ops-diary-sync.js" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/src/client/components/ops/ops-diary.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/ops/ops-diary.js" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/src/client/components/ops/ops-file-editor.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/ops/ops-file-editor.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/ops/ops-tab-select.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/ops/ops-tab-select.jsx" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/client/components/ops/ops-vi.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/ops/ops-vi.js" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/client/components/ops/ops-workbench-api.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/ops/ops-workbench-api.js" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/src/client/components/ops/path-field.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/ops/path-field.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/ops/relay-panel.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/ops/relay-panel.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/ops/rolling-panel.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/ops/rolling-panel.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/ops/tools-panel.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/ops/tools-panel.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/quick-commands/templates.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/quick-commands/templates.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/session/session.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/session/session.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/setting-panel/list.styl" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/setting-panel/list.styl" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/setting-panel/setting-common.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/setting-panel/setting-common.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/setting-panel/setting-migrate.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/setting-panel/setting-migrate.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/setting-panel/setting-modal.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/setting-panel/setting-modal.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/setting-panel/setting-wrap.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/setting-panel/setting-wrap.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/setting-panel/setting-wrap.styl" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/setting-panel/setting-wrap.styl" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/setting-panel/setting.styl" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/setting-panel/setting.styl" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/setting-sync/data-import.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/setting-sync/data-import.jsx" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/client/components/remote-monitor/monitor-model.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/remote-monitor/monitor-model.js" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/client/components/remote-monitor/session-monitor.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/remote-monitor/session-monitor.js" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/client/components/sftp/file-hover-tip.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/sftp/file-hover-tip.jsx" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/client/components/sftp/file-info-modal.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/sftp/file-info-modal.jsx" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/src/client/components/sftp/file-item.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/sftp/file-item.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/sftp/file-read.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/sftp/file-read.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/sftp/file-tree-ui.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/sftp/file-tree-ui.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/sftp/list-table-ui.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/sftp/list-table-ui.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/sftp/paged-list.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/sftp/paged-list.jsx" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/src/client/components/sftp/sftp-entry.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/sftp/sftp-entry.jsx" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/src/client/components/sftp/sftp.styl" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/sftp/sftp.styl" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/sftp/slide-select.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/sftp/slide-select.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/sidebar/bookmark-select.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/sidebar/bookmark-select.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/sidebar/history-item.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/sidebar/history-item.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/sidebar/left-sidebar-icons.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/sidebar/left-sidebar-icons.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/sidebar/side-icon.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/sidebar/side-icon.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/sidebar/transfer-center.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/sidebar/transfer-center.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/sidebar/transfer-history.styl" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/sidebar/transfer-history.styl" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/sys-menu/icons-map.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/sys-menu/icons-map.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/sys-menu/layoout-changer.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/sys-menu/layoout-changer.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/sys-menu/menu-btn.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/sys-menu/menu-btn.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/sys-menu/sub-tab-menu.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/sys-menu/sub-tab-menu.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/sys-menu/sys-menu.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/sys-menu/sys-menu.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/tabs/add-btn-menu.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/tabs/add-btn-menu.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/tabs/add-btn.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/tabs/add-btn.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/tabs/quick-connect.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/tabs/quick-connect.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/tabs/tab.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/tabs/tab.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/tabs/tabs.styl" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/tabs/tabs.styl" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/terminal/cmd-item.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/terminal/cmd-item.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/terminal/mixins/term-attach.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/terminal/mixins/term-attach.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/terminal/mixins/term-context-menu.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/terminal/mixins/term-context-menu.jsx" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/src/client/components/terminal/mixins/term-init.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/terminal/mixins/term-init.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/terminal/mixins/term-socket.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/terminal/mixins/term-socket.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/terminal/mixins/term-suggestions.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/terminal/mixins/term-suggestions.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/terminal/startup-queue.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/terminal/startup-queue.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/terminal/terminal-command-dropdown.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/terminal/terminal-command-dropdown.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/terminal/terminal-error-handle.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/terminal/terminal-error-handle.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/terminal/terminal.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/terminal/terminal.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/terminal/terminal.styl" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/terminal/terminal.styl" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/tree-list/tree-list-item.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/tree-list/tree-list-item.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/tree-list/tree-list-rows.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/tree-list/tree-list-rows.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/css/basic.styl" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/css/basic.styl" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/entry/basic.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/entry/basic.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/entry/worker.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/entry/worker.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/store/bookmark-group.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/store/bookmark-group.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/store/bookmark.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/store/bookmark.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/store/common.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/store/common.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/store/init-state.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/store/init-state.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/store/load-data.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/store/load-data.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/store/ops.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/store/ops.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/store/quick-command.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/store/quick-command.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/store/setting.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/store/setting.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/store/sync.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/store/sync.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/store/transfer-list.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/store/transfer-list.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/store/watch.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/store/watch.js" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/test/unit-ci/remote-monitor-model.spec.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/test/unit-ci/remote-monitor-model.spec.js" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -255,67 +137,6 @@
       <framework value="gotest" />
       <method v="2" />
     </configuration>
-    <configuration default="true" type="JetRunConfigurationType">
-      <module name="electerm" />
-      <method v="2">
-        <option name="Make" enabled="true" />
-      </method>
-    </configuration>
-    <configuration default="true" type="KotlinStandaloneScriptRunConfigurationType">
-      <module name="electerm" />
-      <option name="filePath" />
-      <method v="2" />
-    </configuration>
-    <configuration default="true" type="PythonConfigurationType" factoryName="Python">
-      <module name="electerm" />
-      <option name="ENV_FILES" value="" />
-      <option name="INTERPRETER_OPTIONS" value="" />
-      <option name="PARENT_ENVS" value="true" />
-      <envs>
-        <env name="PYTHONUNBUFFERED" value="1" />
-      </envs>
-      <option name="SDK_HOME" value="" />
-      <option name="WORKING_DIRECTORY" value="" />
-      <option name="IS_MODULE_SDK" value="false" />
-      <option name="ADD_CONTENT_ROOTS" value="true" />
-      <option name="ADD_SOURCE_ROOTS" value="true" />
-      <EXTENSION ID="PythonCoverageRunConfigurationExtension" runner="coverage.py" />
-      <option name="SCRIPT_NAME" value="" />
-      <option name="PARAMETERS" value="" />
-      <option name="SHOW_COMMAND_LINE" value="false" />
-      <option name="EMULATE_TERMINAL" value="false" />
-      <option name="MODULE_MODE" value="false" />
-      <option name="REDIRECT_INPUT" value="false" />
-      <option name="INPUT_FILE" value="" />
-      <method v="2" />
-    </configuration>
-    <configuration default="true" type="Python.FlaskServer">
-      <module name="electerm" />
-      <option name="ENV_FILES" value="" />
-      <option name="INTERPRETER_OPTIONS" value="" />
-      <option name="PARENT_ENVS" value="true" />
-      <option name="SDK_HOME" value="" />
-      <option name="WORKING_DIRECTORY" value="" />
-      <option name="IS_MODULE_SDK" value="false" />
-      <option name="ADD_CONTENT_ROOTS" value="true" />
-      <option name="ADD_SOURCE_ROOTS" value="true" />
-      <EXTENSION ID="PythonCoverageRunConfigurationExtension" runner="coverage.py" />
-      <option name="launchJavascriptDebuger" value="false" />
-      <method v="2" />
-    </configuration>
-    <configuration default="true" type="Tox" factoryName="Tox">
-      <module name="electerm" />
-      <option name="ENV_FILES" value="" />
-      <option name="INTERPRETER_OPTIONS" value="" />
-      <option name="PARENT_ENVS" value="true" />
-      <option name="SDK_HOME" value="" />
-      <option name="WORKING_DIRECTORY" value="" />
-      <option name="IS_MODULE_SDK" value="false" />
-      <option name="ADD_CONTENT_ROOTS" value="true" />
-      <option name="ADD_SOURCE_ROOTS" value="true" />
-      <EXTENSION ID="PythonCoverageRunConfigurationExtension" runner="coverage.py" />
-      <method v="2" />
-    </configuration>
   </component>
   <component name="SharedIndexes">
     <attachedChunks>
@@ -353,6 +174,10 @@
       <workItem from="1792168520664" duration="3298000" />
       <workItem from="1792340782193" duration="10795000" />
       <workItem from="1792646086597" duration="826000" />
+      <workItem from="1792714743635" duration="1773000" />
+      <workItem from="1792748535187" duration="910000" />
+      <workItem from="1792804682226" duration="4380000" />
+      <workItem from="1793328367183" duration="5149000" />
     </task>
     <task id="LOCAL-00001" summary="1">
       <option name="closed" value="true" />

@@ -81,6 +81,34 @@ describe('remote monitor parsers', () => {
     assert.equal(model.parseSysInfo('bad input'), null)
   })
 
+  test('parses Kylin / os-release pretty names', () => {
+    assert.equal(
+      model.parseOsReleasePretty('PRETTY_NAME="Kylin Linux Advanced Server V10 (Sword)"\nNAME="Kylin"\n'),
+      'Kylin Linux Advanced Server V10 (Sword)'
+    )
+    assert.equal(
+      model.parseOsReleasePretty('NAME="Kylin Linux Advanced Server"\nVERSION="V10 (Sword)"\n'),
+      'Kylin Linux Advanced Server V10 (Sword)'
+    )
+    assert.equal(
+      model.parseOsReleasePretty('Kylin Linux Advanced Server release V10 (Sword)\n'),
+      'Kylin Linux Advanced Server release V10 (Sword)'
+    )
+    assert.deepStrictEqual(
+      model.parseSysInfo(
+        'Linux kylin 4.19.90-24.4.v2101.ky10.x86_64 x86_64',
+        'PRETTY_NAME="Kylin Linux Advanced Server V10 (Sword)"'
+      ),
+      {
+        os: 'Kylin Linux Advanced Server V10 (Sword)',
+        sysname: 'Linux',
+        hostname: 'kylin',
+        kernel: '4.19.90-24.4.v2101.ky10.x86_64',
+        arch: 'x86_64'
+      }
+    )
+  })
+
   test('parses aggregate CPU samples as a bounded percentage', () => {
     const text = [
       'cpu 100 0 20 80 0 0 0 0 0 0',

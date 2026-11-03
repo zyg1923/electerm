@@ -235,6 +235,15 @@ export default class TerminalCmdSuggestions extends Component {
     this._userDismissed = true
     document.removeEventListener('click', this.handleClickOutside)
     document.removeEventListener('keydown', this.handleKeyDown, true)
+    // Cancel any pending echo-refresh so Esc / click-outside stick while
+    // long-running command output is still flushing into the terminal.
+    try {
+      const tabId = window.store?.activeTabId
+      const term = tabId ? refs.get('term-' + tabId) : null
+      term?._openSuggestionsDebounced?.cancel?.()
+    } catch (e) {
+      // ignore
+    }
     const {
       aiSuggestions
     } = this.state

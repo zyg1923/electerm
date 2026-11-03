@@ -80,6 +80,9 @@ export const initMixin = {
       if (cmd && cmd.trim()) {
         window.store.addCmdHistory(cmd.trim())
       }
+      // Command is starting — drop any leftover suggestions so streaming
+      // output cannot be misread as the next command line.
+      this.closeSuggestions?.()
       this.maybeInterceptVi?.(cmd)
       this.followCdCommand?.(cmd)
     })
@@ -194,32 +197,32 @@ export const initMixin = {
     }
     window.store.addCmdHistory?.(raw)
     let path = parsed.path || ''
+    // 相对路径（含 .env / ./foo）拼上 cwd；绝对路径 / ~ 开头不动
     if (path && !path.startsWith('/') && !path.startsWith('~')) {
       const cwd = this.cmdAddon?.getCwd?.() || this.guessPromptCwd()
       if (cwd) {
         const base = cwd === '~' ? '~' : cwd.replace(/\/$/, '')
-        path = base + '/' + path
+        path = path.startsWith('./')
+          ? `${base}/${path.slice(2)}`
+          : `${base}/${path}`
       }
     }
-    // Let the command really run once so the shell history keeps it,
-    // then interrupt it and open the GUI editor instead.
+    // 字符已在 PTY 行缓冲：不要再发整行（会双回显），也不要 \r 真去执行。
+    // 用 Ctrl+U 清掉当前输入（不会出现 ^C）；再打开 GUI 编辑器。
     this._viInterceptPending = true
     try {
-      this.socket?.send?.(raw + '\r')
+      const n = String(raw || '').length
+      // \x15 = Ctrl+U 删行；再补退格以防个别 shell 未绑 Ctrl+U
+      this.socket?.send?.('\x15' + (n > 0 ? '\b'.repeat(n) : ''))
     } catch (e) {}
-    const interruptSeq = parsed.editor === 'cat' ? '\x03' : '\x1b:q!\r'
-    setTimeout(() => {
-      try {
-        this.socket?.send?.(interruptSeq)
-      } catch (e) {}
-      this._viInterceptPending = false
-    }, 300)
     import('../../ops/ops-file-editor.jsx').then(({ openOpsFileEditor }) => {
       openOpsFileEditor({
         tabId: this.props.tab?.id,
         path
       })
-    }).catch(() => {})
+    }).catch(() => {}).finally(() => {
+      this._viInterceptPending = false
+    })
     return true
   },
 
@@ -232,7 +235,7 @@ export const initMixin = {
     import('../../ops/ops-file-editor.jsx').then(({ parseViCommand, openOpsFileEditor }) => {
       const parsed = parseViCommand(cmd)
       if (!parsed) return
-      // interrupt raw vim if it already started
+      // interrupt raw vim / cat if it already started
       try {
         this.attachAddon?._sendData(parsed.editor === 'cat' ? '\x03' : '\x1b:q!\r')
       } catch (e) {}

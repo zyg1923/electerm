@@ -73,7 +73,16 @@ const NETWORK_COMMAND = [
 export const REMOTE_MONITOR_COMMANDS = Object.freeze({
   sysinfo: Object.freeze([
     'uname -s -n -r -m',
-    'grep PRETTY_NAME= /etc/os-release 2>/dev/null || echo'
+    // 兼容麒麟等：os-release / kylin-release / system-release
+    [
+      'if [ -f /etc/os-release ]; then',
+      '  grep -E "^(PRETTY_NAME|NAME|VERSION)=" /etc/os-release 2>/dev/null;',
+      'elif [ -f /etc/kylin-release ]; then cat /etc/kylin-release;',
+      'elif [ -f /etc/kylinos-release ]; then cat /etc/kylinos-release;',
+      'elif [ -f /etc/system-release ]; then cat /etc/system-release;',
+      'else echo;',
+      'fi'
+    ].join(' ')
   ]),
   cpu: "grep '^cpu ' /proc/stat; sleep 0.1; grep '^cpu ' /proc/stat",
   memory: 'cat /proc/meminfo',
@@ -274,22 +283,59 @@ export function parseUptime (input, sampleTimestamp) {
   }
 }
 
+/** Strip surrounding quotes from os-release values. */
+function stripOsQuotes (s) {
+  let v = String(s || '').trim()
+  if (
+    (v.startsWith('"') && v.endsWith('"')) ||
+    (v.startsWith("'") && v.endsWith("'"))
+  ) {
+    v = v.slice(1, -1)
+  }
+  return v.trim()
+}
+
+/**
+ * Parse distro pretty name from os-release / kylin-release text.
+ * Supports PRETTY_NAME, NAME+VERSION, and plain one-line release files (麒麟等).
+ */
+export function parseOsReleasePretty (text) {
+  const t = String(text || '').replace(/\r/g, '').trim()
+  if (!t) return ''
+  const prettyMatch = t.match(/(?:^|\n)PRETTY_NAME=([^\n]*)/)
+  if (prettyMatch) return stripOsQuotes(prettyMatch[1])
+  const name = stripOsQuotes((t.match(/(?:^|\n)NAME=([^\n]*)/) || [])[1])
+  const ver = stripOsQuotes((t.match(/(?:^|\n)VERSION=([^\n]*)/) || [])[1])
+  if (name && ver) return `${name} ${ver}`
+  if (name) return name
+  // plain files e.g. "Kylin Linux Advanced Server release V10 (Sword)"
+  const first = t.split('\n').map(l => l.trim()).find(Boolean) || ''
+  if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(first)) return ''
+  return first
+}
+
 export function parseSysInfo (unameInput, prettyInput) {
   const uname = commandResult(unameInput)
   if (!uname.ok || !uname.text.trim()) {
     return null
   }
-  const fields = uname.text.trim().split(/\s+/)
-  if (fields.length < 4) {
+  // 取最后一行，避免 exec 输出夹杂 MOTD / 提示符
+  const line = uname.text.trim().split(/\r?\n/).filter(Boolean).pop() || ''
+  const fields = line.trim().split(/\s+/).filter(Boolean)
+  if (fields.length < 3) {
     return null
   }
-  const [sysname, hostname, kernel, arch] = fields
-  const pretty = prettyInput === undefined ? { text: '', ok: true } : commandResult(prettyInput)
-  const prettyMatch = pretty.text.match(/(?:^|\n)PRETTY_NAME=([^\r\n]*)/)
-  let os = prettyMatch ? prettyMatch[1].trim() : sysname
-  if (os.startsWith('"') && os.endsWith('"')) {
-    os = os.slice(1, -1)
-  }
+  // uname -s -n -r -m → 4 段；若少 arch 也尽量解析（部分环境只有 3 段）
+  const sysname = fields[0]
+  const hostname = fields[1]
+  const arch = fields.length >= 4 ? fields[fields.length - 1] : ''
+  const kernel = fields.length >= 4
+    ? fields.slice(2, -1).join(' ')
+    : fields.slice(2).join(' ')
+  const pretty = prettyInput === undefined
+    ? { text: '', ok: true }
+    : commandResult(prettyInput)
+  let os = parseOsReleasePretty(pretty.text) || sysname
   if (sysname === 'Darwin' && os === sysname) {
     os = 'macOS'
   }

@@ -369,8 +369,49 @@
 
 .symbolic-link-icon
   margin-right 2px
+.sftp-symlink-badge
+  display inline-block
+  margin-left 6px
+  margin-right 2px
+  padding 0 5px
+  font-size 11px
+  line-height 16px
+  border-radius 3px
+  vertical-align middle
+  color #fff
+  background var(--primary)
+  opacity 0.95
+  cursor pointer
+  &:hover
+    opacity 1
 .sftp-link-target
-  opacity 0.8
+  margin-left 4px
+  opacity 0.75
+  color var(--primary)
+  font-size 12px
+.sftp-link-target-click
+  cursor pointer
+  text-decoration underline
+  text-underline-offset 2px
+  &:hover
+    opacity 1
+.sftp-hover-link-row
+  color var(--primary)
+  font-weight 600
+  margin-bottom 2px
+.sftp-icon-symlink-wrap
+  position relative
+  display inline-flex
+  align-items center
+  &:after
+    content '↗'
+    position absolute
+    right -2px
+    bottom -2px
+    font-size 10px
+    line-height 1
+    color var(--primary)
+    text-shadow 0 0 2px var(--main)
 .sftp-file-hover-tip
   font-size 12px
   line-height 1.7
@@ -447,15 +488,24 @@
   justify-content center
   width 18px
   color var(--text)
-  opacity 1
+  opacity 0.55
   cursor pointer
   &:hover
+    opacity 1
     color var(--primary)
+.sftp-item:hover .sftp-file-info-btn
+  opacity 1
 .sftp-item.selected .sftp-file-info-btn
   color var(--primary)
+  opacity 1
 .sftp-item
+  position relative
   .file-props-div
     padding-right 22px
+.sftp-symlink-hover-wrap
+  display block
+  width 100%
+  height 100%
 .sftp-path-bar
   display flex
   align-items center

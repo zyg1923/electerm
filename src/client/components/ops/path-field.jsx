@@ -71,10 +71,12 @@ function showTime (item) {
 }
 
 function mapSftpItem (item) {
+  const isSymbol = item.type === fileTypeMap.link || !!item.isSymbolicLink || !!item.isSymbol
   return {
     name: item.name,
-    isDirectory: item.type === fileTypeMap.directory || !!item.isDirectory,
-    isSymbol: item.type === fileTypeMap.link || !!item.isSymbolicLink,
+    // 软链接目录：type=l 时也允许当作目录展开（后续 list/realpath 会解析）
+    isDirectory: item.type === fileTypeMap.directory || !!item.isDirectory || isSymbol,
+    isSymbol,
     size: item.size,
     modifyTime: item.modifyTime,
     mode: item.mode
@@ -111,7 +113,8 @@ function parseLs (out, cwd) {
     }
     entries.push({
       name,
-      isDirectory: kind === 'd',
+      // 软链接也可能指向目录，先当可进入项（list 会再解析）
+      isDirectory: kind === 'd' || kind === 'l',
       isSymbol: kind === 'l',
       size: Number(matched[2]) || 0,
       modifyTime: Number(matched[3]) || 0,
@@ -122,20 +125,27 @@ function parseLs (out, cwd) {
 }
 
 async function listRemote (tabId, dir) {
-  const target = dir || ''
+  let target = dir || ''
   const sftp = refs.get('sftp-' + tabId)?.sftp
   if (sftp?.list && target && !target.startsWith('~')) {
-    const arr = await sftp.list(target)
-    return {
-      path: target,
-      entries: (arr || [])
-        .filter(item => item.name && item.name !== '.' && item.name !== '..')
-        .map(mapSftpItem)
+    try {
+      const { listRemoteThroughSymlinks } = await import('../../common/resolve-remote-symlink-path')
+      const { path, list } = await listRemoteThroughSymlinks(sftp, target)
+      target = path
+      return {
+        path: target,
+        entries: (list || [])
+          .filter(item => item.name && item.name !== '.' && item.name !== '..')
+          .map(mapSftpItem)
+      }
+    } catch (e) {
+      // SFTP 对 /work 这类软链常失败；落到下面的 shell cd+ls
+      console.debug('path-field sftp list failed, try shell', e?.message || e)
     }
   }
   const cmd = target
-    ? `cd ${shellQuote(target)} && pwd && ls -lA --time-style=+%s`
-    : 'pwd && ls -lA --time-style=+%s'
+    ? `cd ${shellQuote(target)} && pwd -P && ls -lA --time-style=+%s`
+    : 'pwd -P && ls -lA --time-style=+%s'
   const r = await execCmd(tabId, cmd, 20000)
   const out = String(r?.stdout || r?.out || '')
   if ((r?.code ?? 0) !== 0 && !out.trim()) {
@@ -143,7 +153,7 @@ async function listRemote (tabId, dir) {
   }
   const listed = parseLs(out, target)
   if (!listed.entries.length && /invalid option|unrecognized option/i.test(String(r?.stderr || ''))) {
-    const plain = await execCmd(tabId, target ? `cd ${shellQuote(target)} && pwd && ls -1pA` : 'pwd && ls -1pA', 20000)
+    const plain = await execCmd(tabId, target ? `cd ${shellQuote(target)} && pwd -P && ls -1pA` : 'pwd -P && ls -1pA', 20000)
     const text = String(plain?.stdout || plain?.out || '').replace(/\r/g, '')
     const lines = text.split('\n').map(line => line.trim()).filter(Boolean)
     return {

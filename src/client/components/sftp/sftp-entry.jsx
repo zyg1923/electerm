@@ -1067,43 +1067,193 @@ export default class Sftp extends Component {
         }
         return arr.map(item => {
           const { type } = item
+          const isSymbol = type === fileTypeMap.link || !!item.isSymbol
+          const target = item.linkTarget || item.target || ''
           return {
             ...pick(
               item,
               ['name', 'size', 'accessTime', 'modifyTime', 'mode', 'owner', 'group']
             ),
-            isDirectory: type === fileTypeMap.directory,
+            // shell/listViaShell 可能带 isDirectory；软链目录也先标可进入
+            isDirectory: type === fileTypeMap.directory || !!item.isDirectory || isSymbol,
             type: typeMap.remote,
             path: remotePath,
             fullPath: resolve(remotePath, item.name),
-            isSymbol: type === fileTypeMap.link,
+            isSymbol,
+            isSymbolicLink: isSymbol,
+            target,
             id: generate()
           }
         })
       })
   }
 
+  /**
+   * 用终端侧 shell `ls -la` 识别软链（SFTP/JMS 常把软链报成普通目录，readlink 也失败）。
+   * @returns {Promise<Map<string, string>>} name -> target
+   */
+  detectRemoteSymlinksViaShell = async (remotePath) => {
+    const map = new Map()
+    const tabId = this.terminalId || this.props.tab?.id
+    if (!tabId) return map
+    try {
+      const { execCmd } = await import('../terminal/terminal-apis')
+      const q = (p) => `'${String(p).replace(/'/g, `'\\''`)}'`
+      const dir = normalizeRemotePath(remotePath || '/') || '/'
+      // Keep this short — used only for background polish, not the spinner path.
+      const r = await execCmd(
+        tabId,
+        `LS_COLORS= ls -la --color=never ${q(dir)} 2>/dev/null || LS_COLORS= ls -la ${q(dir)} 2>/dev/null || ls -l ${q(dir)}`,
+        4000,
+        { silent: true }
+      )
+      const out = String(r?.stdout || r?.out || '')
+        .replace(/\u001b\[[0-9;]*m/g, '')
+        .replace(/\r/g, '')
+      for (const raw of out.split('\n')) {
+        const line = raw.trimEnd()
+        if (!line || line[0] !== 'l') continue
+        const arrow = line.indexOf(' -> ')
+        if (arrow < 0) continue
+        const target = line.slice(arrow + 4).trim()
+        const parts = line.slice(0, arrow).trim().split(/\s+/)
+        const name = parts[parts.length - 1]
+        if (name && name !== '.' && name !== '..' && target) {
+          map.set(name, target)
+        }
+      }
+      if (map.size) {
+        console.debug('symlink detect via shell', dir, [...map.entries()])
+      }
+    } catch (e) {
+      console.warn('detectRemoteSymlinksViaShell failed', e?.message || e)
+    }
+    return map
+  }
+
   resolveRemoteSymbols = async (remotes, remotePath, sftp) => {
+    // 必须返回新对象：原地改 isDirectory 时 FileSection 因引用不变不会刷新。
+    // 只处理「已知软链」或 shell 扫到的项；不要对每个目录都 readlink（JMS 上极慢）。
+    const alreadyLinked = remotes.some(r => r.isSymbol || r.isSymbolicLink || r.target)
+    const shellLinks = alreadyLinked
+      ? new Map()
+      : await this.detectRemoteSymlinksViaShell(remotePath)
     const results = await Promise.all(
       remotes.map(async r => {
-        if (!r.isSymbol) {
-          r.isSymbolicLink = false
-          return r
-        }
         const linkPath = resolve(remotePath, r.name)
-        const [realFileInfo, target] = await Promise.all([
-          getRemoteFileInfo(sftp, linkPath).catch(() => null),
-          sftp.readlink(linkPath).catch(() => '')
-        ])
-        r.isSymbolicLink = true
-        r.target = target || ''
-        if (realFileInfo) {
-          r.isDirectory = realFileInfo.isDirectory
+        const shellTarget = shellLinks.get(r.name) || ''
+        const knownTarget = r.target || shellTarget
+
+        if (!(r.isSymbol || r.isSymbolicLink || shellTarget)) {
+          return { ...r, isSymbolicLink: !!r.isSymbolicLink }
         }
-        return r
+
+        let realFileInfo = null
+        if (typeof sftp?.stat === 'function') {
+          realFileInfo = await getRemoteFileInfo(sftp, linkPath).catch(() => null)
+        }
+        let target = knownTarget
+        if (!target && typeof sftp?.readlink === 'function') {
+          target = await sftp.readlink(linkPath).catch(() => '')
+        }
+        return {
+          ...r,
+          isSymbol: true,
+          isSymbolicLink: true,
+          target: target || '',
+          isDirectory: realFileInfo
+            ? !!realFileInfo.isDirectory
+            : true
+        }
       })
     )
     return results.filter(Boolean)
+  }
+
+  /** Softlink polish after the file list is already shown (non-blocking). */
+  polishRemoteSymbols = async (remotePath, remote) => {
+    if (this.type === 'ftp' || !this.sftp || !Array.isArray(remote)) return
+    const token = `${remotePath}:${remote.length}`
+    this._polishSymbolsToken = token
+    try {
+      const polished = await this.resolveRemoteSymbols(remote, remotePath, this.sftp)
+      if (this._polishSymbolsToken !== token) return
+      if (this.state.remotePath !== remotePath) return
+      this.setState({
+        remote: polished,
+        remoteFileTree: this.buildTree(polished, typeMap.remote)
+      }, () => {
+        this.rememberTreePath(typeMap.remote, remotePath, polished)
+      })
+    } catch (e) {
+      console.debug('polishRemoteSymbols', e?.message || e)
+    }
+  }
+
+  /**
+   * List a remote dir; resolve intermediate symlinks (e.g. /work → /data1/work).
+   * @returns {{ path: string, list: object[] }}
+   */
+  listRemoteDirResolved = async (sftp, remotePath) => {
+    const { listRemoteThroughSymlinks } = await import('../../common/resolve-remote-symlink-path')
+    try {
+      const { path, list } = await listRemoteThroughSymlinks(
+        sftp,
+        remotePath,
+        (s, p) => this.sftpList(s, p)
+      )
+      return { path, list }
+    } catch (err) {
+      // 最后手段：用 shell cd（会跟随软链）再 ls，与终端行为一致
+      const tabId = this.terminalId || this.props.tab?.id
+      if (!tabId) throw err
+      const q = (p) => `'${String(p).replace(/'/g, `'\\''`)}'`
+      const target = normalizeRemotePath(remotePath || '/') || '/'
+      const cmds = [
+        `cd ${q(target)} && pwd -P && ls -1pA`,
+        `cd ${q(target)} && pwd -P && ls -1A`
+      ]
+      const { execCmd } = await import('../terminal/terminal-apis')
+      let lastShellErr = null
+      for (const cmd of cmds) {
+        try {
+          const r = await execCmd(tabId, cmd, 20000, { silent: true })
+          const out = String(r?.stdout || r?.out || '').replace(/\r/g, '')
+          const lines = out.split('\n').map(l => l.trim()).filter(Boolean)
+          if (!lines.length) {
+            lastShellErr = new Error('empty shell listing')
+            continue
+          }
+          const resolved = normalizeRemotePath(lines[0]) || lines[0]
+          const list = lines.slice(1)
+            .filter(name => name && name !== '.' && name !== '..')
+            .map(name => {
+              const isDirectory = name.endsWith('/')
+              const n = isDirectory ? name.slice(0, -1) : name
+              return {
+                name: n,
+                size: 0,
+                accessTime: 0,
+                modifyTime: 0,
+                mode: undefined,
+                owner: undefined,
+                group: undefined,
+                isDirectory,
+                type: typeMap.remote,
+                path: resolved,
+                fullPath: resolve(resolved, n),
+                isSymbol: false,
+                id: generate()
+              }
+            })
+          return { path: resolved, list }
+        } catch (e) {
+          lastShellErr = e
+        }
+      }
+      console.warn('sftp list shell fallback failed', lastShellErr || err)
+      throw err
+    }
   }
 
   listDirFiles = async (type, dirPath) => {
@@ -1113,8 +1263,9 @@ export default class Sftp extends Component {
     if (this._sessionDead || this._openingSftp || !this.sftp) {
       return []
     }
-    const remotes = await this.sftpList(this.sftp, dirPath)
-    return this.resolveRemoteSymbols(remotes, dirPath, this.sftp)
+    const { list } = await this.listRemoteDirResolved(this.sftp, dirPath)
+    // Tree/prefetch only needs names; skip shell symlink polish here.
+    return list
   }
 
   getTreeChildren = (type, dirPath) => {
@@ -1563,7 +1714,15 @@ export default class Sftp extends Component {
         }
       }
 
-      const remote = await this.sftpList(sftp, remotePath)
+      // 软链路径（/work → /data1/work）：list 失败会 readlink / shell cd 展开后再列
+      const listed = await this.listRemoteDirResolved(sftp, remotePath)
+      if (listed.path && listed.path !== remotePath) {
+        // 地址栏改为物理路径，后续进入子目录不再反复撞软链
+        remotePath = listed.path
+      }
+      // Show the readdir result immediately — do not hold the spinner for
+      // shell `ls -la` symlink polish (very slow on JumpServer).
+      const remote = listed.list
       this.sftp = sftp
       const update = {
         remote,
@@ -1576,6 +1735,7 @@ export default class Sftp extends Component {
         update.remotePathTemp = remotePath
       }
       if (returnList) {
+        // Caller needs a one-shot list; still skip heavy polish for speed.
         return remote
       } else {
         update.onEditFile = false
@@ -1592,28 +1752,17 @@ export default class Sftp extends Component {
       this._openingSftp = false
       this._attachInFlight = false
       this.setState(update, () => {
-        if (this.type !== 'ftp' && remote.some(item => item.isSymbol)) {
-          this.updateRemoteList(remote, remotePath, sftp)
-        } else {
-          this.rememberTreePath(typeMap.remote, remotePath, remote)
-        }
+        this.rememberTreePath(typeMap.remote, remotePath, remote)
         this.props.editTab(tab.id, {
           sftpCreated: true
         })
+        if (this.type !== 'ftp') {
+          this.polishRemoteSymbols(remotePath, remote)
+        }
       })
     } catch (e) {
       this._openingSftp = false
       this._attachInFlight = false
-      const update = {
-        remoteLoading: false,
-        remote: oldRemote,
-        loadingSftp: false
-      }
-      if (oldPath) {
-        update.remotePath = oldPath
-        update.remotePathTemp = oldPath
-      }
-      this.setState(update)
       const errMsg = e?.message || String(e || '')
       const deadPort = /websocket connect failed|session port dead|sftp websocket unavailable/i.test(errMsg)
       if (deadPort) {
@@ -1626,25 +1775,46 @@ export default class Sftp extends Component {
           this._deadErrorLogged = true
           console.warn(errMsg)
         }
+        this.setState({
+          remoteLoading: false,
+          remote: oldRemote,
+          loadingSftp: false
+        })
         if (!returnList) {
           this.reloadTabForDeadSession()
         }
         return
       }
       if (returnList) {
+        this.setState({ remoteLoading: false, loadingSftp: false })
         return []
       }
-      if (!this._remoteListRetried) {
+      // 重试时保留目标路径（remotePath），不要先滚回 oldPath，否则重试列的是旧目录
+      // 软链 ENOENT 不是会话死亡，不要销毁 SFTP（否则会打断后续 shell/list 回退）
+      const msg = String(e?.message || '')
+      const isPathMiss = /no such file|not exist|ENOENT|not a directory/i.test(msg)
+      if (!this._remoteListRetried && !isPathMiss) {
         this._remoteListRetried = true
         if (this.sftp) {
           this.sftp.destroy()
           this.sftp = null
         }
+        this.setState({ remoteLoading: true, loadingSftp: false })
         this.retryHandler = setTimeout(() => {
-          this.remoteList(returnList, remotePathReal, oldPath)
+          this.remoteList(returnList, remotePath, oldPath)
         }, 400)
         return
       }
+      const update = {
+        remoteLoading: false,
+        remote: oldRemote,
+        loadingSftp: false
+      }
+      if (oldPath) {
+        update.remotePath = oldPath
+        update.remotePathTemp = oldPath
+      }
+      this.setState(update)
       this.onError(e)
     }
   }

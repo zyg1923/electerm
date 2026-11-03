@@ -16,7 +16,6 @@ import {
 } from './ops-diary-schedule'
 import {
   openDiaryCenter,
-  reconcileUnsyncedDiaries,
   reportSupplementResult,
   supplementPeriodDiaries
 } from './ops-diary-sync'
@@ -108,8 +107,7 @@ function showPeriodToast (item) {
 function poll () {
   const settings = getScheduleSettings()
   if (!settings.enabled) return
-  // quietly match local unsynced rows against workbench history
-  reconcileUnsyncedDiaries({ limit: 3 }).catch(() => {})
+  // 不在后台轮询工作台同步；超时/未传等由用户打开日志页再处理
   const due = listDuePeriodReminds(entriesMapFromStore(), Date.now(), settings)
   for (const item of due) showPeriodToast(item)
 }

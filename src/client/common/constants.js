@@ -320,6 +320,7 @@ export const instSftpKeys = [
   'touch',
   'readlink',
   'realpath',
+  'resolveViaShell',
   'mv',
   'cp',
   'readFile',

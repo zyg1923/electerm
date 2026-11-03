@@ -30,6 +30,9 @@ export class CommandTrackerAddon {
     this.lastExitCode = null
     this.cwd = ''
     this.shellIntegrationActive = false
+    // True between OSC 633;C/E and the next prompt (A) / command finished (D).
+    // Used to suppress command suggestions while output is streaming.
+    this.commandRunning = false
 
     // Event callbacks for shell integration events
     this._onCommandExecuted = null // Called when OSC 633;E is received
@@ -110,6 +113,7 @@ export class CommandTrackerAddon {
     switch (command) {
       case 'A': { // Prompt started — the previous command is done
         this.shellIntegrationActive = true
+        this.commandRunning = false
         // Reset current command when new prompt appears
         this.currentCommand = ''
         for (const cb of this._promptListeners) {
@@ -123,12 +127,15 @@ export class CommandTrackerAddon {
       }
 
       case 'B': // Command input started (after prompt)
+        this.commandRunning = false
         return true
 
       case 'C': // Command execution started
+        this.commandRunning = true
         return true
 
       case 'D': // Command finished
+        this.commandRunning = false
         // Parse exit code if provided
         if (args) {
           this.lastExitCode = parseInt(args, 10)
@@ -139,6 +146,7 @@ export class CommandTrackerAddon {
 
       case 'E': // Command line
         // The actual command being executed
+        this.commandRunning = true
         this.executedCommand = this._deserializeOscValue(args)
         this.currentCommand = this.executedCommand
         // Call the callback if registered
@@ -220,5 +228,13 @@ export class CommandTrackerAddon {
    */
   hasShellIntegration () {
     return this.shellIntegrationActive
+  }
+
+  /**
+   * Whether a command is currently executing (output may be streaming).
+   * Only meaningful when shell integration is active.
+   */
+  isCommandRunning () {
+    return !!this.commandRunning
   }
 }

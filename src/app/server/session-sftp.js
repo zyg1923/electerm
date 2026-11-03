@@ -26,10 +26,13 @@ class Sftp extends TerminalBase {
     sshFs.isSshFsFallback = true
     this.sftp = sshFs
     this.isSshFsFallback = true
+    // Keep our symlink-aware list / resolveViaShell — sshFs readdir often
+    // cannot follow /work → /data1/work the way a shell can.
+    const keep = new Set(['list', 'resolveViaShell', 'listViaShell'])
     const proto = Object.getPrototypeOf(sshFs)
     const keys = Object.getOwnPropertyNames(proto)
     for (const method of keys) {
-      if (method === 'constructor') {
+      if (method === 'constructor' || keep.has(method)) {
         continue
       }
       if (typeof sshFs[method] === 'function') {
@@ -428,13 +431,9 @@ class Sftp extends TerminalBase {
         finish(new Error('SFTP list timed out'))
       }, 12000)
 
-      sftp.readdir(remotePath, (err, list) => {
-        if (err) {
-          return finish(err)
-        }
-        try {
+      const mapList = (list) => {
         const reg = /-/g
-        const items = (list || []).map(item => {
+        return (list || []).map(item => {
           const {
             filename,
             longname = '',
@@ -443,14 +442,12 @@ class Sftp extends TerminalBase {
           const {
             size, mtime, atime, uid, gid, mode
           } = attrs
-          // trust mode type bits first, longname may be filename only on some servers
           const typeByMode = typeof mode === 'number'
             ? {
                 [modeDirectoryValue]: 'd',
                 [modeSymbolicValue]: 'l'
               }[mode & modeDirectoryMask]
             : undefined
-          // from https://github.com/jyu213/ssh2-sftp-client/blob/master/src/index.js
           return {
             type: typeByMode || longname.substr(0, 1) || '-',
             name: filename,
@@ -467,12 +464,326 @@ class Sftp extends TerminalBase {
             group: gid
           }
         })
-        finish(null, items)
-        } catch (e) {
-          finish(e)
-        }
+      }
+
+      const readdirOnce = (p) => new Promise((res, rej) => {
+        sftp.readdir(p, (err, list) => {
+          if (err) rej(err)
+          else {
+            try { res(mapList(list)) } catch (e) { rej(e) }
+          }
+        })
       })
+
+      /**
+       * Expand symlink prefixes: /work/a → readlink(/work)=/data1/work → /data1/work/a
+       */
+      const expandSymlinkPrefix = (p) => new Promise((res) => {
+        const raw = String(p || '')
+        const parts = raw.split('/').filter(Boolean)
+        if (!parts.length || typeof sftp.readlink !== 'function') {
+          return res(null)
+        }
+        const tryAt = (idx, base) => {
+          if (idx >= parts.length) return res(base || null)
+          const next = `${base}/${parts[idx]}`.replace(/\/+/g, '/')
+          sftp.readlink(next, (err, target) => {
+            if (!err && target) {
+              let expanded
+              if (String(target).startsWith('/')) {
+                expanded = String(target).replace(/\/+$/, '') || '/'
+              } else {
+                const parent = base || '/'
+                expanded = (parent === '/' ? '' : parent) + '/' + target
+                expanded = expanded.replace(/\/+/g, '/')
+              }
+              const rest = parts.slice(idx + 1)
+              const full = rest.length
+                ? (expanded.replace(/\/+$/, '') + '/' + rest.join('/'))
+                : expanded
+              return res(full.replace(/\/+/g, '/') || '/')
+            }
+            // not a symlink at this segment — keep walking
+            tryAt(idx + 1, next === '//' ? '/' : next)
+          })
+        }
+        tryAt(0, '')
+      })
+
+      const tryReaddir = async (p) => {
+        if (!p) return null
+        try {
+          return await readdirOnce(p)
+        } catch (_) {
+          return null
+        }
+      }
+
+      const finishList = async (listed, dirPath) => {
+        // Do NOT block directory listing on shell `ls -la` symlink polish.
+        // JumpServer/exec often takes multi-seconds per cd; users see a long
+        // spinner for every folder. Symlink prefixes that break readdir are
+        // still handled below (realpath / expandSymlinkPrefix / resolveViaShell).
+        // Optional polish runs with a short budget; on timeout return raw list.
+        try {
+          const enriched = await Promise.race([
+            this.enrichListSymlinks(dirPath, listed),
+            new Promise((resolve) => setTimeout(() => resolve(null), 600))
+          ])
+          return finish(null, enriched || listed)
+        } catch (_) {
+          return finish(null, listed)
+        }
+      }
+
+      const run = async () => {
+        const path = remotePath || '/'
+        try {
+          return await finishList(await readdirOnce(path), path)
+        } catch (err) {
+          // realpath 整段
+          if (typeof sftp.realpath === 'function') {
+            try {
+              const rp = await new Promise((res, rej) => {
+                sftp.realpath(path, (e, t) => e ? rej(e) : res(t))
+              })
+              if (rp && rp !== path) {
+                const listed = await tryReaddir(rp)
+                if (listed) return await finishList(listed, path)
+              }
+            } catch (_) {}
+          }
+          // 逐级展开软链前缀（/work → /data1/work）
+          try {
+            const expanded = await expandSymlinkPrefix(path)
+            if (expanded && expanded !== path) {
+              const listed = await tryReaddir(expanded)
+              if (listed) return await finishList(listed, path)
+            }
+          } catch (_) {}
+          // shell cd 跟随软链得到物理路径，再 SFTP readdir
+          let physical = null
+          try {
+            physical = await this.resolveViaShell(path)
+            if (physical && physical !== path) {
+              const listed = await tryReaddir(physical)
+              if (listed) return await finishList(listed, path)
+            }
+          } catch (_) {}
+          // SFTP 对软链/物理路径都列不出时：直接用 shell ls（与终端 cd 一致）
+          // 常见于 OpenSSH FollowSymLinks/chroot 与 shell 可见性不一致
+          try {
+            const viaShell = await this.listViaShell(path)
+            if (viaShell && Array.isArray(viaShell)) {
+              return await finishList(viaShell, path)
+            }
+          } catch (_) {}
+          if (physical && physical !== path) {
+            try {
+              const viaShell = await this.listViaShell(physical)
+              if (viaShell && Array.isArray(viaShell)) {
+                return await finishList(viaShell, path)
+              }
+            } catch (_) {}
+          }
+          return finish(err)
+        }
+      }
+      run()
     })
+  }
+
+  /**
+   * JumpServer / 部分 OpenSSH readdir 会把软链报成普通目录。
+   * 用 shell ls -la（与终端一致）一次查出本目录软链及目标，标回 list。
+   */
+  async enrichListSymlinks (dirPath, list) {
+    if (!Array.isArray(list) || !list.length) return list
+    let map
+    try {
+      map = await this.detectDirSymlinks(dirPath)
+    } catch (e) {
+      console.debug('enrichListSymlinks failed', dirPath, e?.message || e)
+      return list
+    }
+    if (!map || !map.size) return list
+    return list.map(item => {
+      const t = map.get(item.name)
+      if (!t) return item
+      return {
+        ...item,
+        type: 'l',
+        linkTarget: t
+      }
+    })
+  }
+
+  detectDirSymlinks (dirPath) {
+    const p = String(dirPath || '/').replace(/'/g, "'\\''")
+    // 关颜色，避免 ANSI 干扰解析；ls -la 比 find -printf 更通用
+    const cmd = "LS_COLORS= ls -la --color=never '" + p + "' 2>/dev/null || LS_COLORS= ls -la '" + p + "' 2>/dev/null || ls -l '" + p + "'"
+    return this._execShellCapture(cmd).then(({ out, errOut, code }) => {
+      const map = this._parseLsSymlinkMap(out)
+      if (!map.size && errOut) {
+        console.debug('detectDirSymlinks empty', dirPath, errOut, code)
+      }
+      return map
+    })
+  }
+
+  _parseLsSymlinkMap (text) {
+    const map = new Map()
+    const stripAnsi = (s) => String(s || '').replace(/\u001b\[[0-9;]*m/g, '')
+    const lines = stripAnsi(text).replace(/\r/g, '').split('\n')
+    for (const raw of lines) {
+      const line = raw.trimEnd()
+      if (!line || line[0] !== 'l') continue
+      const arrow = line.indexOf(' -> ')
+      if (arrow < 0) continue
+      const target = line.slice(arrow + 4).trim()
+      const parts = line.slice(0, arrow).trim().split(/\s+/)
+      const name = parts[parts.length - 1]
+      if (name && name !== '.' && name !== '..' && target) {
+        map.set(name, target)
+      }
+    }
+    return map
+  }
+
+  /**
+   * Follow symlinks the same way an interactive shell does: cd + pwd -P.
+   * Uses the SSH connection already bound to this SFTP session (not a separate
+   * tab lookup), so it still works when client-side execCmd cannot find a term.
+   */
+  resolveViaShell (remotePath) {
+    return this._execShellCapture(
+      `cd '${String(remotePath || '/').replace(/'/g, `'\\''`)}' && pwd -P`
+    ).then(({ out, errOut, code }) => {
+      const line = out.replace(/\r/g, '').split('\n').map(s => s.trim()).find(Boolean)
+      if (line) return line
+      throw new Error(errOut || `cd failed (code ${code})`)
+    })
+  }
+
+  /**
+   * List a directory via shell when SFTP readdir cannot follow symlinks.
+   * Same shape as normal list() entries (name / type / size / …).
+   */
+  listViaShell (remotePath) {
+    const p = String(remotePath || '/').replace(/'/g, `'\\''`)
+    // Prefer GNU ls; fall back to plain -la / -1pA if options unsupported.
+    const cmd = `cd '${p}' && (ls -la --time-style=+%s 2>/dev/null || ls -la 2>/dev/null || ls -1pA)`
+    return this._execShellCapture(cmd).then(({ out, errOut, code }) => {
+      const text = String(out || '').replace(/\r/g, '')
+      if (!text.trim()) {
+        throw new Error(errOut || `ls failed (code ${code})`)
+      }
+      const long = this._parseLsLong(text)
+      if (long.length) return long
+      // Plain name listing (ls -1pA): dirs end with /
+      return text.split('\n')
+        .map(s => s.trim())
+        .filter(Boolean)
+        .filter(name => name !== '.' && name !== '..' && !/^total\s/i.test(name))
+        .map(name => {
+          const isDirectory = name.endsWith('/')
+          const n = isDirectory ? name.slice(0, -1) : name
+          return {
+            type: isDirectory ? 'd' : '-',
+            name: n,
+            size: 0,
+            modifyTime: undefined,
+            accessTime: undefined,
+            mode: undefined,
+            rights: { user: '', group: '', other: '' },
+            owner: undefined,
+            group: undefined
+          }
+        })
+        .filter(e => e.name)
+    })
+  }
+
+  _execShellCapture (cmd) {
+    return new Promise((resolve, reject) => {
+      const client = this.client || this.conn
+      if (!client || typeof client.exec !== 'function') {
+        reject(new Error('Exec channel not supported for this session type'))
+        return
+      }
+      const openTimer = setTimeout(() => {
+        reject(new Error('SSH exec channel did not open'))
+      }, 10000)
+      try {
+        client.exec(cmd, this.getExecOpts ? this.getExecOpts() : {}, (err, stream) => {
+          clearTimeout(openTimer)
+          if (err) {
+            reject(err)
+            return
+          }
+          if (!stream) {
+            reject(new Error('empty exec stream'))
+            return
+          }
+          let out = ''
+          let errOut = ''
+          stream.on('data', (d) => { out += d.toString() })
+          if (stream.stderr) {
+            stream.stderr.on('data', (d) => { errOut += d.toString() })
+          }
+          stream.on('close', (code) => {
+            resolve({ out, errOut, code })
+          })
+        })
+      } catch (e) {
+        clearTimeout(openTimer)
+        reject(e)
+      }
+    })
+  }
+
+  _parseLsLong (text) {
+    const lines = String(text || '').replace(/\r/g, '').split('\n')
+    const entries = []
+    // drwxr-xr-x  2 user group 4096 1710000000 name
+    // or without epoch: drwxr-xr-x  2 user group 4096 Oct 30 10:00 name
+    const re = /^([dl\-bcps])([rwxstST\-]{9})\s+\d+\s+\S+\s+\S+\s+(\d+)\s+(?:\d{8,}|[A-Za-z]{3}\s+\d+\s+[\d:]+)\s+(.+)$/
+    for (const raw of lines) {
+      const line = raw.trimEnd()
+      if (!line || /^total\s/i.test(line)) continue
+      const m = line.match(re)
+      if (!m) continue
+      let name = m[4]
+      let linkTarget = ''
+      const kind = m[1]
+      if (kind === 'l') {
+        const arrow = name.indexOf(' -> ')
+        if (arrow >= 0) {
+          linkTarget = name.slice(arrow + 4).trim()
+          name = name.slice(0, arrow)
+        }
+      }
+      if (!name || name === '.' || name === '..') continue
+      const isDir = kind === 'd' || kind === 'l'
+      entries.push({
+        type: kind,
+        name,
+        size: Number(m[3]) || 0,
+        modifyTime: undefined,
+        accessTime: undefined,
+        mode: undefined,
+        rights: {
+          user: m[2].substr(0, 3).replace(/-/g, ''),
+          group: m[2].substr(3, 3).replace(/-/g, ''),
+          other: m[2].substr(6, 3).replace(/-/g, '')
+        },
+        owner: undefined,
+        group: undefined,
+        isDirectory: isDir,
+        ...(linkTarget ? { linkTarget } : {})
+      })
+    }
+    return entries
   }
 
   /**

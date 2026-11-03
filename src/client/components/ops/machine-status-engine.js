@@ -3,11 +3,14 @@
  */
 
 import { execCmd } from '../terminal/terminal-apis'
+import { parseOsReleasePretty } from '../remote-monitor/monitor-model'
 
 async function run (tabId, cmd, timeoutMs = 20000) {
   try {
     const r = await execCmd(tabId, cmd, timeoutMs, { silent: true })
-    const code = typeof r?.code === 'number' ? r.code : 0
+    const code = typeof r?.code === 'number'
+      ? r.code
+      : (typeof r?.exitCode === 'number' ? r.exitCode : 0)
     return {
       ok: code === 0,
       out: (r?.stdout || r?.out || '').trim(),
@@ -15,6 +18,65 @@ async function run (tabId, cmd, timeoutMs = 20000) {
     }
   } catch (e) {
     return { ok: false, out: '', err: e.message || String(e) }
+  }
+}
+
+function asText (raw) {
+  if (raw == null) return ''
+  if (typeof raw === 'string') return raw
+  if (typeof TextDecoder !== 'undefined' && (raw instanceof Uint8Array || ArrayBuffer.isView(raw))) {
+    return new TextDecoder().decode(raw)
+  }
+  return String(raw)
+}
+
+/** Prefer a short pretty OS name; fall back to SFTP when exec is unavailable. */
+async function collectOsLabel (tabId) {
+  const cmd = [
+    'if [ -f /etc/os-release ]; then',
+    '  grep -E "^(PRETTY_NAME|NAME|VERSION)=" /etc/os-release 2>/dev/null;',
+    'elif [ -f /etc/kylin-release ]; then cat /etc/kylin-release;',
+    'elif [ -f /etc/kylinos-release ]; then cat /etc/kylinos-release;',
+    'elif [ -f /etc/system-release ]; then cat /etc/system-release;',
+    'fi;',
+    'echo ---;',
+    'uname -r 2>/dev/null'
+  ].join(' ')
+  const viaExec = await run(tabId, cmd)
+  if (viaExec.ok && viaExec.out) {
+    const [releasePart, kernelPart] = viaExec.out.split(/\n---\n/)
+    const pretty = parseOsReleasePretty(releasePart || viaExec.out)
+    const kernel = (kernelPart || '').trim().split('\n').filter(Boolean).pop() || ''
+    if (pretty) return kernel ? `${pretty} (${kernel})` : pretty
+    if (kernel) return kernel
+  }
+  // SFTP fallback（无 exec 通道时，如部分会话）
+  try {
+    const { refs } = await import('../common/ref')
+    const entry = refs.get('sftp-' + tabId)
+    try { entry?.tryAttachSession?.() } catch (_) {}
+    let sftp = entry?.sftp
+    const started = Date.now()
+    while ((!sftp || typeof sftp.readFile !== 'function') && Date.now() - started < 3000) {
+      await new Promise(r => setTimeout(r, 200))
+      sftp = refs.get('sftp-' + tabId)?.sftp
+    }
+    if (!sftp?.readFile) return viaExec.out || ''
+    const read = async (p) => {
+      try { return asText(await sftp.readFile(p)).trim() } catch (_) { return '' }
+    }
+    const [osRelease, kylin, kylinos, systemRelease, kernel] = await Promise.all([
+      read('/etc/os-release'),
+      read('/etc/kylin-release'),
+      read('/etc/kylinos-release'),
+      read('/etc/system-release'),
+      read('/proc/sys/kernel/osrelease')
+    ])
+    const pretty = parseOsReleasePretty(osRelease || kylin || kylinos || systemRelease)
+    if (pretty) return kernel ? `${pretty} (${kernel})` : pretty
+    return kernel || viaExec.out || ''
+  } catch (_) {
+    return viaExec.out || ''
   }
 }
 
@@ -132,7 +194,7 @@ export async function collectMachineStatus (tab, options = {}) {
     nproc,
     free,
     df,
-    uname,
+    osLabel,
     failed,
     closeWait,
     oom,
@@ -143,7 +205,7 @@ export async function collectMachineStatus (tab, options = {}) {
     run(tabId, 'nproc 2>/dev/null || grep -c ^processor /proc/cpuinfo'),
     run(tabId, 'free -h'),
     run(tabId, 'df -h -x tmpfs -x devtmpfs 2>/dev/null || df -h'),
-    run(tabId, 'cat /etc/os-release 2>/dev/null | head -5; uname -r'),
+    collectOsLabel(tabId),
     run(tabId, 'systemctl --failed --no-legend 2>/dev/null | wc -l'),
     run(tabId, "ss -ant 2>/dev/null | awk '/CLOSE-WAIT/{c++} END{print c+0}'"),
     run(tabId, "dmesg -T 2>/dev/null | grep -i 'out of memory\\|killed process' | tail -1"),
@@ -175,7 +237,7 @@ export async function collectMachineStatus (tab, options = {}) {
     title: tab.title || hostname.out || tabId,
     host: tab.host || '',
     hostname: hostname.out || '',
-    os: uname.out || '',
+    os: osLabel || '',
     uptime: uptime.out || '',
     cores,
     load,

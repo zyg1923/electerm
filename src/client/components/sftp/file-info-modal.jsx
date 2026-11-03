@@ -18,6 +18,11 @@ import {
   typeMap
 } from '../../common/constants'
 import { refsStatic, refs } from '../common/ref'
+import {
+  isSymlinkFile,
+  resolveSymlinkAbsolute,
+  resolveSymlinkOpenPath
+} from '../../common/resolve-symlink-target'
 
 const e = window.translate
 const formatTime = time
@@ -214,17 +219,61 @@ export default class FileMode extends React.PureComponent {
     this.onClose()
   }
 
+  openLinkTarget = () => {
+    const { file, pid, fileId } = this.state
+    const dest = resolveSymlinkOpenPath(file)
+    if (!dest) {
+      return
+    }
+    const type = file.type
+    const tabId = pid || file.tabId
+    const sftpComp = (tabId && refs.get('sftp-' + tabId)) || null
+    if (sftpComp?.goToPath) {
+      const oldPath = sftpComp.state?.[`${type}Path`]
+      this.onClose()
+      sftpComp.goToPath(type, dest, oldPath)
+      return
+    }
+    const item = (fileId && refs.get(fileId)) ||
+      (file?.id && refs.get('file-' + file.id))
+    if (item?.openLinkTarget) {
+      this.onClose()
+      item.openLinkTarget()
+    }
+  }
+
   renderFooter () {
-    if (!this.state.editPermission) {
+    const linked = isSymlinkFile(this.state.file)
+    if (!this.state.editPermission && !linked) {
       return null
     }
     return (
-      <Button
-        type='primary'
-        onClick={this.handleSubmit}
-      >
-        {e('submit')}
-      </Button>
+      <div className='alignright'>
+        {
+          linked && !this.state.editPermission
+            ? (
+              <Button
+                className='mg1r'
+                onClick={this.openLinkTarget}
+              >
+                打开链接目标
+              </Button>
+              )
+            : null
+        }
+        {
+          this.state.editPermission
+            ? (
+              <Button
+                type='primary'
+                onClick={this.handleSubmit}
+              >
+                {e('submit')}
+              </Button>
+              )
+            : null
+        }
+      </div>
     )
   }
 
@@ -288,13 +337,15 @@ export default class FileMode extends React.PureComponent {
       accessTime,
       modifyTime,
       isDirectory,
-      isSymbolicLink,
       path,
       mode,
       type,
       owner,
-      group
+      group,
+      target
     } = file
+    const linked = isSymlinkFile(file)
+    const linkAbs = linked ? resolveSymlinkAbsolute(file) : ''
     const {
       host,
       port,
@@ -333,12 +384,34 @@ export default class FileMode extends React.PureComponent {
             <p className='bold'>{e(iconType)} {e('name')}:</p>
             <p className='pd1b'>
               {
-                isSymbolicLink
-                  ? <sup className='color-blue symbolic-link-icon'>*</sup>
+                linked
+                  ? <span className='sftp-symlink-badge'>链</span>
                   : null
               }
-              {name}
+              {' '}{name}
             </p>
+            {
+              linked
+                ? (
+                  <>
+                    <p className='bold'>软链接:</p>
+                    <p className='pd1b'>是（{isDirectory ? '目录' : '文件'}）</p>
+                    <p className='bold'>链接目标:</p>
+                    <p className='pd1b wordbreak'>{target || '-'}</p>
+                    {
+                      linkAbs
+                        ? (
+                          <>
+                            <p className='bold'>绝对路径:</p>
+                            <p className='pd1b wordbreak'>{linkAbs}</p>
+                          </>
+                          )
+                        : null
+                    }
+                  </>
+                  )
+                : null
+            }
             <p className='bold'>{e('mode')}: ({permission})</p>
             <div className='pd1b'>
               {

@@ -9,6 +9,7 @@ import {
   parseDisks,
   parseMemory,
   parseNetwork,
+  parseOsReleasePretty,
   parseSysInfo,
   parseUptime,
   parseUsers
@@ -30,6 +31,60 @@ const monitors = new Map()
 async function executeRemoteCommand (sessionId, command) {
   const { execCmd } = await import('../terminal/terminal-apis.js')
   return execCmd(sessionId, command, 5000, { silent: true })
+}
+
+function asText (raw) {
+  if (raw == null) return ''
+  if (typeof raw === 'string') return raw
+  if (typeof TextDecoder !== 'undefined' && (raw instanceof Uint8Array || ArrayBuffer.isView(raw))) {
+    return new TextDecoder().decode(raw)
+  }
+  return String(raw)
+}
+
+/**
+ * When SSH exec is unavailable, read sysinfo via SFTP (/proc + os-release).
+ * Works on 麒麟 / 常规 Linux，不依赖 exec 通道。
+ */
+async function readSysInfoViaSftp (sessionId) {
+  const { refs } = await import('../common/ref.js')
+  const entry = refs.get('sftp-' + sessionId)
+  try {
+    entry?.tryAttachSession?.()
+  } catch (_) {}
+  let sftp = entry?.sftp
+  const started = Date.now()
+  while ((!sftp || typeof sftp.readFile !== 'function') && Date.now() - started < 4000) {
+    await new Promise(r => setTimeout(r, 200))
+    sftp = refs.get('sftp-' + sessionId)?.sftp
+  }
+  if (!sftp?.readFile) return null
+  const read = async (p) => {
+    try {
+      return asText(await sftp.readFile(p)).trim()
+    } catch (_) {
+      return ''
+    }
+  }
+  const [ostype, hostname, kernel, osRelease, kylin, kylinos, systemRelease] = await Promise.all([
+    read('/proc/sys/kernel/ostype'),
+    read('/proc/sys/kernel/hostname'),
+    read('/proc/sys/kernel/osrelease'),
+    read('/etc/os-release'),
+    read('/etc/kylin-release'),
+    read('/etc/kylinos-release'),
+    read('/etc/system-release')
+  ])
+  if (!hostname && !kernel && !osRelease && !kylin) return null
+  const releaseText = osRelease || kylin || kylinos || systemRelease
+  const pretty = parseOsReleasePretty(releaseText)
+  const unameLine = [
+    ostype || 'Linux',
+    hostname || 'unknown',
+    kernel || 'unknown',
+    'unknown'
+  ].join(' ')
+  return parseSysInfo(unameLine, releaseText || pretty)
 }
 let subscriptionSequence = 0
 
@@ -235,28 +290,46 @@ export class SessionMonitor {
     }
     let unsupported = false
     try {
+      let data
+      let sampleTimestamp = Date.now()
+      let parsed
       const commands = Array.isArray(REMOTE_MONITOR_COMMANDS[name])
         ? REMOTE_MONITOR_COMMANDS[name]
         : [REMOTE_MONITOR_COMMANDS[name]]
-      const results = []
-      for (const command of commands) {
-        const result = await this.execute(command)
-        if (this.runners.get(name) !== runner) {
-          return
+      try {
+        const results = []
+        for (const command of commands) {
+          const result = await this.execute(command)
+          if (this.runners.get(name) !== runner) {
+            return
+          }
+          if (failedResult(result)) {
+            unsupported = unsupportedResult(result)
+            const error = new Error(result?.timedOut
+              ? 'Remote monitor command timed out'
+              : result?.stderr || 'Remote monitor command failed')
+            error.result = result
+            throw error
+          }
+          results.push(result)
         }
-        if (failedResult(result)) {
-          unsupported = unsupportedResult(result)
-          const error = new Error(result?.timedOut
-            ? 'Remote monitor command timed out'
-            : result?.stderr || 'Remote monitor command failed')
-          error.result = result
-          throw error
+        sampleTimestamp = Date.now()
+        parsed = parseGroup(name, results, sampleTimestamp, this.networkSample)
+      } catch (execErr) {
+        // exec 不可用时：sysinfo 走 SFTP 读 /etc/os-release（麒麟等也适用）
+        if (name === 'sysinfo') {
+          const viaSftp = await readSysInfoViaSftp(this.sessionId)
+          if (viaSftp) {
+            parsed = viaSftp
+            sampleTimestamp = Date.now()
+          } else {
+            throw execErr
+          }
+        } else {
+          throw execErr
         }
-        results.push(result)
       }
-      const sampleTimestamp = Date.now()
-      const parsed = parseGroup(name, results, sampleTimestamp, this.networkSample)
-      const data = name === 'network' ? parsed?.data : parsed
+      data = name === 'network' ? parsed?.data : parsed
       if (name === 'network' && parsed?.raw) {
         this.networkSample = parsed.raw
       }

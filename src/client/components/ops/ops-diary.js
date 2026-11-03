@@ -303,12 +303,39 @@ export function migrateDiaryTransferFlagsIfNeeded () {
   return { changed, total: next.length }
 }
 
+/**
+ * Whether a workbench remoteDailyId is already bound to another local diary.
+ * Prevents two dates sharing one remote id after date edits / listen.
+ */
+export function isRemoteDailyIdTaken (remoteDailyId, exceptLocalId) {
+  const rid = remoteDailyId != null ? String(remoteDailyId) : ''
+  if (!rid || rid === '-1') return false
+  return listDiaryEntries().some(e =>
+    e &&
+    String(e.remoteDailyId || '') === rid &&
+    String(e.id) !== String(exceptLocalId || '')
+  )
+}
+
 /** Mark entry synced with workbench remote id. */
 export function markDiaryTransferred (entry, remoteDailyId) {
   if (!entry) return entry
   const id = remoteDailyId != null && String(remoteDailyId) !== '-1'
     ? String(remoteDailyId)
     : (entry.remoteDailyId || '')
+  // Never attach a remote id already owned by a different local row
+  if (id && isRemoteDailyIdTaken(id, entry.id)) {
+    return saveDiaryEntry(createDiaryEntry({
+      ...entry,
+      id: entry.id,
+      remoteDailyId: '',
+      transferred: false,
+      transferredAt: 0,
+      syncCheckedAt: Date.now(),
+      createdAt: entry.createdAt,
+      updatedAt: entry.updatedAt
+    }))
+  }
   return saveDiaryEntry(createDiaryEntry({
     ...entry,
     id: entry.id,

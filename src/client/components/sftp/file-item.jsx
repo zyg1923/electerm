@@ -26,6 +26,11 @@ import {
   permission2mode
 } from '../../common/mode2permission'
 import FileHoverTip from './file-hover-tip'
+import {
+  isSymlinkFile,
+  resolveSymlinkAbsolute,
+  resolveSymlinkOpenPath
+} from '../../common/resolve-symlink-target'
 import wait from '../../common/wait'
 import { openArchiveDialog } from '../ops/archive-modal'
 import { detectFormatFromName } from '../ops/ops-archive'
@@ -505,10 +510,37 @@ export default class FileSection extends React.Component {
       file: this.state.file,
       tab: this.props.tab,
       visible: true,
-      pid: this.props.pid,
+      pid: this.props.pid || this.props.tab?.id,
+      fileId: this.id || ('file-' + this.state.file?.id),
       uidTree: this.props[`${type}UidTree`],
       gidTree: this.props[`${type}GidTree`]
     })
+  }
+
+  openLinkTarget = (e) => {
+    e && e.stopPropagation && e.stopPropagation()
+    e && e.preventDefault && e.preventDefault()
+    const file = this.state.file
+    if (!isSymlinkFile(file)) {
+      return
+    }
+    let dest = resolveSymlinkOpenPath(file)
+    if (!dest && file.target) {
+      // 目标尚未解析时再试绝对化
+      dest = resolveSymlinkAbsolute(file)
+    }
+    if (!dest) {
+      return message.warning('无法解析链接目标')
+    }
+    const { type } = file
+    const op = this.props[type + 'Path']
+    if (this.props.goToPath) {
+      return this.props.goToPath(type, dest, op)
+    }
+    this.props.modifier({
+      [type + 'Path']: dest,
+      [type + 'PathTemp']: dest
+    }, () => this.props[`${type}List`](undefined, undefined, op))
   }
 
   getExt = (name = '') => {
@@ -974,8 +1006,9 @@ export default class FileSection extends React.Component {
 
   transferOrEnterDirectory = async (e, edit) => {
     const { file } = this.state
-    const { isDirectory } = file
-    if (isDirectory) {
+    const { isDirectory, isSymbol, isSymbolicLink } = file
+    // 软链接目录：即使尚未解析出 isDirectory，也先尝试进入（list 会 realpath）
+    if (isDirectory || ((isSymbol || isSymbolicLink) && file.type === typeMap.remote)) {
       return this.enterDirectory(e)
     }
     if (edit === true) {
@@ -1565,7 +1598,9 @@ export default class FileSection extends React.Component {
     e.preventDefault()
     e.stopPropagation()
     const { file } = this.state
-    if (!file.isDirectory || file.isParent || file.isEmpty) {
+    const canExpand = file.isDirectory ||
+      ((file.isSymbol || file.isSymbolicLink) && file.type === typeMap.remote)
+    if (!canExpand || file.isParent || file.isEmpty) {
       return
     }
     const fn = this.props.onToggleTree || this.props.toggleTreeNode
@@ -1578,9 +1613,13 @@ export default class FileSection extends React.Component {
       isDirectory,
       isParent,
       isEmpty,
-      hasChildren
+      hasChildren,
+      isSymbol,
+      isSymbolicLink
     } = file
-    if (!isDirectory || isParent || isEmpty || hasChildren === false) {
+    const canExpand = isDirectory ||
+      ((isSymbol || isSymbolicLink) && file.type === typeMap.remote)
+    if (!canExpand || isParent || isEmpty || hasChildren === false) {
       return <span className='sftp-tree-toggle sftp-tree-leaf' />
     }
     if (this.props.treeLoading) {
@@ -1633,15 +1672,39 @@ export default class FileSection extends React.Component {
 
   renderLinkName (name) {
     const { file } = this.state
-    const linked = file.isSymbolicLink || file.isSymbol
+    const linked = isSymlinkFile(file)
     const target = file.target
+    const abs = linked ? resolveSymlinkAbsolute(file) : ''
     return (
       <>
         {this.renderHighlightedName(name)}
         {
-          linked && target
-            ? <span className='sftp-link-target'> {'->'} {target}</span>
+          linked
+            ? (
+              <span
+                className='sftp-symlink-badge'
+                title={target ? `软链接 → ${target}` : '软链接'}
+                onClick={this.openLinkTarget}
+              >
+                链
+              </span>
+              )
             : null
+        }
+        {
+          linked && target
+            ? (
+              <span
+                className='sftp-link-target sftp-link-target-click'
+                title={`打开链接目标: ${abs || target}`}
+                onClick={this.openLinkTarget}
+              >
+                {' '}→ {target}
+              </span>
+              )
+            : (linked
+                ? <span className='sftp-link-target'> （软链接）</span>
+                : null)
         }
       </>
     )
@@ -1661,12 +1724,9 @@ export default class FileSection extends React.Component {
         style={{ paddingLeft: pad }}
       >
         {this.renderTreeToggle()}
-        <ExtIcon file={file} className='mg1r' />
-        {
-          (isSymbolicLink || isSymbol)
-            ? <sup className='color-blue symbolic-link-icon'>*</sup>
-            : null
-        }
+        <span className={(isSymbolicLink || isSymbol) ? 'sftp-icon-symlink-wrap' : null}>
+          <ExtIcon file={file} className='mg1r' />
+        </span>
         <span className='sftp-tree-name elli'>
           {this.renderLinkName(name)}
         </span>
@@ -1675,14 +1735,15 @@ export default class FileSection extends React.Component {
   }
 
   renderInfoBtn () {
-    const { file } = this.state
-    if (file.isParent || file.isEmpty) {
+    // 优先用 props.file，避免软链 enrich 后 state 尚未同步导致悬停无目标
+    const file = this.props.file || this.state.file
+    if (!file || file.isParent || file.isEmpty) {
       return null
     }
     return (
       <Tooltip
         title={<FileHoverTip file={file} />}
-        mouseEnterDelay={0}
+        mouseEnterDelay={0.15}
         mouseLeaveDelay={0.05}
         placement='left'
         destroyOnHidden
@@ -1696,6 +1757,25 @@ export default class FileSection extends React.Component {
         >
           <InfoCircleOutlined />
         </span>
+      </Tooltip>
+    )
+  }
+
+  renderHoverTipWrap (node) {
+    const file = this.props.file || this.state.file
+    if (!file || file.isParent || file.isEmpty || !isSymlinkFile(file)) {
+      return node
+    }
+    // 软链：整行名称区域悬停也展示链接信息（不仅 ⓘ）
+    return (
+      <Tooltip
+        title={<FileHoverTip file={file} />}
+        mouseEnterDelay={0.25}
+        mouseLeaveDelay={0.05}
+        placement='topLeft'
+        destroyOnHidden
+      >
+        <span className='sftp-symlink-hover-wrap'>{node}</span>
       </Tooltip>
     )
   }
@@ -1800,6 +1880,14 @@ export default class FileSection extends React.Component {
     const showEdit = !isDirectory && id &&
       size < maxEditFileSize
     const res = []
+    const linked = isSymlinkFile(this.props.file || this.state.file)
+    if (linked && isRealFile) {
+      res.push({
+        func: 'openLinkTarget',
+        icon: 'ArrowRightOutlined',
+        text: '打开链接目标'
+      })
+    }
     if (isDirectory && isRealFile) {
       res.push({
         func: 'refresh',
@@ -2124,10 +2212,13 @@ export default class FileSection extends React.Component {
       value = this.props[`${type}GidTree`]['' + value] || value
     }
     if (id === 'name') {
-      typeIcon = <ExtIcon file={file} className='mg1r' />
-      symbolicLinkText = (isSymbolicLink || file.isSymbol)
-        ? <sup className='color-blue symbolic-link-icon'>*</sup>
-        : null
+      typeIcon = (
+        <span className={(isSymbolicLink || file.isSymbol) ? 'sftp-icon-symlink-wrap' : null}>
+          <ExtIcon file={file} className='mg1r' />
+        </span>
+      )
+      // 标记已并入 renderLinkName（「链」徽章 + → 目标），这里不再重复 *
+      symbolicLinkText = null
       value = this.renderLinkName(file.name)
     } else if (id === 'mode') {
       value = permission2mode(mode2permission(value))
@@ -2197,7 +2288,8 @@ export default class FileSection extends React.Component {
         onContextMenu={this.handleContextMenuCapture}
       >
         <div className='file-bg' />
-        {this.renderItemInner()}
+        {this.renderHoverTipWrap(this.renderItemInner())}
+        {this.renderInfoBtn()}
       </div>
     )
   }

@@ -22,6 +22,13 @@ export function parseViCommand (cmd) {
   if (quoted) {
     return { editor: m[1], path: quoted[1] || quoted[2] || '' }
   }
-  const parts = rest.split(/\s+/).filter(part => part && !part.startsWith('-') && !part.startsWith('+'))
+  // 保留以 . 开头的隐藏文件（如 .env）；只丢掉 -option / +cmd
+  const parts = rest.split(/\s+/).filter(part => {
+    if (!part) return false
+    if (part.startsWith('+')) return false
+    // 单独的 -xx 选项不要；但 -.xxx / ./xxx / 路径里的点要保留
+    if (/^-[a-zA-Z0-9]/.test(part)) return false
+    return true
+  })
   return { editor: m[1], path: parts[parts.length - 1] || '' }
 }

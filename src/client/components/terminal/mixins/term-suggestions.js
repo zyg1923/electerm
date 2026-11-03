@@ -5,6 +5,9 @@ import { markTerminalInput } from '../../remote-monitor/session-monitor.js'
 import { cdTargetFromCommand } from '../cd-path.js'
 import { parseSlashCommandInput } from '../../../common/slash-commands.js'
 
+/** How long after a keystroke we still treat terminal writes as echo (not process output). */
+const SUGGEST_ECHO_WINDOW_MS = 500
+
 /**
  * Command suggestions: reading the current input straight from the terminal
  * buffer, positioning the dropdown at the cursor, and the password prompt
@@ -56,6 +59,94 @@ export const suggestionsMixin = {
   },
 
   /**
+   * True when shell integration says a command is executing (output streaming).
+   */
+  isCommandRunning () {
+    return !!(
+      this.cmdAddon?.hasShellIntegration?.() &&
+      this.cmdAddon?.isCommandRunning?.()
+    )
+  },
+
+  /**
+   * Keystrokes that mean the user is editing a command line.
+   * Control sequences must not reopen suggestions (e.g. after Esc dismiss
+   * while a long build is still writing to the terminal).
+   */
+  isSuggestionTypingInput (d) {
+    if (!d) return false
+    if (d === '\r' || d === '\n') return false
+    // Backspace / DEL — still editing the command
+    if (d === '\b' || d === '\x7f') return true
+    // ESC and CSI / SS3 sequences (arrows, etc.)
+    if (d.charCodeAt(0) === 0x1b) return false
+    // Other ASCII controls (Ctrl+C, Ctrl+L, ...)
+    if (d.length === 1 && d.charCodeAt(0) < 0x20) return false
+    return true
+  },
+
+  /**
+   * Locate the command start after a shell prompt marker.
+   * Prefer real shell markers (`# ` / `$ `). Do NOT treat `(base)` / `[host]`
+   * closers (`) ` / `] `) as prompts — that broke conda prompts like
+   * `(base) [root@host ~]# cd /`.
+   * Returns -1 when no real prompt is found.
+   */
+  findPromptCommandStart (lineText) {
+    // Primary markers only. Secondary `) ` / `] ` falsely match conda/bash
+    // decorations such as `(base) ` and `[root@host ~]`.
+    const promptEndings = ['$ ', '# ', '% ', '> ', '❯ ', 'λ ', '→ ']
+    let commandStart = -1
+    for (const ending of promptEndings) {
+      const idx = lineText.lastIndexOf(ending)
+      if (idx === -1) continue
+      const next = idx + ending.length
+      if (next < commandStart) continue
+      // npm/yarn often print lines like `> vite build` — not a shell prompt
+      if (ending === '> ') {
+        const before = lineText.slice(0, idx)
+        const lineStart = before.lastIndexOf('\n') + 1
+        const prefix = before.slice(lineStart)
+        if (!prefix.trim()) continue
+      }
+      commandStart = next
+    }
+    // `]#` / `]$` without requiring a trailing space (common PS1 tails).
+    // Do not scan bare `$` — that breaks commands like `echo $HOME`.
+    if (commandStart < 0) {
+      const bracketHash = Math.max(
+        lineText.lastIndexOf(']#'),
+        lineText.lastIndexOf(']$')
+      )
+      if (bracketHash !== -1) {
+        commandStart = bracketHash + 2
+        if (lineText[commandStart] === ' ') commandStart += 1
+      }
+    }
+    // PowerShell / cmd: `PS C:\foo>git`
+    if (commandStart < 0) {
+      const gt = lineText.lastIndexOf('>')
+      if (gt !== -1) {
+        const before = lineText.slice(0, gt)
+        const lineStart = before.lastIndexOf('\n') + 1
+        const prefix = before.slice(lineStart)
+        if (
+          prefix.trim() &&
+          !/\d$/.test(prefix) &&
+          !prefix.endsWith('>') &&
+          (/^PS\s/i.test(prefix.trim()) ||
+            /^[A-Za-z]:[\\/]/.test(prefix.trim()) ||
+            /@/.test(prefix) ||
+            /[\\/#~]/.test(prefix))
+        ) {
+          commandStart = gt + 1
+        }
+      }
+    }
+    return commandStart
+  },
+
+  /**
    * Read current input directly from terminal buffer
    * This is more reliable than tracking character-by-character
    */
@@ -69,7 +160,7 @@ export const suggestionsMixin = {
 
     // Collect wrapped rows above the cursor so a long command is not truncated
     // to the last visual line (which broke suggestion replace / suffix glue).
-    const promptEndings = ['$ ', '# ', '> ', '% ', '] ', ') ']
+    const promptEndings = ['$ ', '# ', '% ', '> ', '❯ ', 'λ ', '→ ']
     let lineText = ''
     const maxLookback = 8
     for (let y = absoluteY; y >= Math.max(0, absoluteY - maxLookback); y--) {
@@ -82,21 +173,26 @@ export const suggestionsMixin = {
         break
       }
       // Stop once we clearly have a prompt on this assembled text
-      if (promptEndings.some(p => lineText.includes(p))) {
+      if (promptEndings.some(p => lineText.includes(p)) || /[$#>]/.test(lineText)) {
         // keep looking one more unwrapped boundary only when still wrapped
         if (y < absoluteY && !line.isWrapped) break
       }
     }
 
-    let commandStart = 0
-    for (const ending of promptEndings) {
-      const idx = lineText.lastIndexOf(ending)
-      if (idx !== -1 && idx + ending.length > commandStart) {
-        commandStart = idx + ending.length
-      }
+    const commandStart = this.findPromptCommandStart(lineText)
+    if (commandStart >= 0) {
+      return lineText.slice(commandStart)
     }
 
-    return lineText.slice(commandStart)
+    // Custom prompts we don't recognize: while the user is actively typing,
+    // fall back to the assembled line so suggestions still work. When idle
+    // (or only process output is moving the cursor), return empty so we do
+    // not treat build/pull logs as a command.
+    const age = Date.now() - (this._lastSuggestInputAt || 0)
+    if (age <= SUGGEST_ECHO_WINDOW_MS && lineText) {
+      return lineText
+    }
+    return ''
   },
 
   setCurrentInput (value) {
@@ -140,6 +236,15 @@ export const suggestionsMixin = {
       this.closeSuggestions()
       return
     }
+    if (!this.isSuggestionTypingInput(d)) {
+      return
+    }
+    // Do NOT gate on isCommandRunning here. Conda/JumpServer shells often
+    // leave OSC 633 "running" stuck after PROMPT_COMMAND is rewritten, which
+    // permanently killed suggestions. User keystrokes at a visible prompt
+    // should always be allowed; streaming-output chase is handled in
+    // onTerminalWrite instead.
+    this._lastSuggestInputAt = Date.now()
     // User is typing again — allow suggestions after Esc dismiss
     suggestions?.clearDismissed?.()
     // Debounce open: normal suggestions and/or slash quick-commands (`/name`)
@@ -157,14 +262,25 @@ export const suggestionsMixin = {
    */
   onTerminalWrite () {
     const suggestions = refsStatic.get('terminal-suggestions')
-    if (
-      !suggestions?.state?.showSuggestions ||
-      suggestions?.state?.passwordMode ||
-      suggestions?._userDismissed
-    ) {
+    if (suggestions?.state?.passwordMode || suggestions?._userDismissed) {
       return
     }
-    this._debouncedOpenSuggestions()
+    const age = Date.now() - (this._lastSuggestInputAt || 0)
+    // Recent keystroke echo — open/refresh even if the pre-echo debounce
+    // saw an empty buffer. Still skip when shell integration says a command
+    // is running (output flood), unless we can still read a prompt line.
+    if (age <= SUGGEST_ECHO_WINDOW_MS) {
+      this._debouncedOpenSuggestions()
+      return
+    }
+    // Stale writes (build logs, pull progress, …): never chase them as input.
+    // Close only when the cursor no longer sits on a prompt command line.
+    if (suggestions?.state?.showSuggestions) {
+      const data = this.getCurrentInput()
+      if (!data) {
+        this.closeSuggestions()
+      }
+    }
   },
 
   // One debounced runner per terminal, so a keystroke does not trigger a

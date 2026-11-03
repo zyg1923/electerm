@@ -93,7 +93,7 @@ import {
   upcomingEventsWithinDays,
   withMeta
 } from './ops-diary'
-import { scheduleDiaryRemoteListen, syncDiaryEntryToWorkbench } from './ops-diary-sync'
+import { syncDiaryEntryToWorkbench } from './ops-diary-sync'
 import {
   LUNCH_END_HM,
   LUNCH_HOURS,
@@ -106,9 +106,10 @@ import {
   getLastDeptHead,
   getLeaveTypeOptions,
   listLocalDeptUsers,
+  pickDefaultCopyUsers,
   pickDefaultDeptHead,
   describeApprovalStatus,
-  reconcileDiaryApprovals,
+  saveLastCopyUsers,
   saveLastDeptHead,
   submitLeaveApproval,
   submitOvertimeApproval,
@@ -217,6 +218,13 @@ function DiaryPanelInner () {
   const [leaveTypes, setLeaveTypes] = useState(() => getLeaveTypeOptions())
   const [approvalLoading, setApprovalLoading] = useState('')
   const [deptHeadId, setDeptHeadId] = useState(() => pickDefaultDeptHead()?.id || '')
+  /** 抄送人：加班 / 请假分开记忆；首次用内置默认，上次为空则保持空 */
+  const [otCopyUserIds, setOtCopyUserIds] = useState(() =>
+    pickDefaultCopyUsers('ot').map(u => u.id)
+  )
+  const [leaveCopyUserIds, setLeaveCopyUserIds] = useState(() =>
+    pickDefaultCopyUsers('leave').map(u => u.id)
+  )
   /** Editable overtime approval draft (defaults filled, user can change) */
   const [otForm, setOtForm] = useState(null)
   const otFormDirtyRef = useRef(false)
@@ -340,6 +348,14 @@ function DiaryPanelInner () {
           hours: (prev?.hours || 0) + (Number(e.compLeaveHours) || 0)
         })
       }
+    }
+    return m
+  }, [all])
+
+  const tripByDate = useMemo(() => {
+    const m = new Map()
+    for (const e of all) {
+      if (e.businessTrip) m.set(e.date, true)
     }
     return m
   }, [all])
@@ -484,6 +500,33 @@ function DiaryPanelInner () {
     return next
   }
 
+  function refreshCopyUserDefaults (list) {
+    setOtCopyUserIds(pickDefaultCopyUsers('ot', list).map(u => u.id))
+    setLeaveCopyUserIds(pickDefaultCopyUsers('leave', list).map(u => u.id))
+  }
+
+  function resolveCopyUsersFromIds (ids, list = deptUsers) {
+    const arr = Array.isArray(list) ? list : []
+    const fallback = [
+      ...pickDefaultCopyUsers('ot', arr),
+      ...pickDefaultCopyUsers('leave', arr)
+    ]
+    const out = []
+    const seen = new Set()
+    for (const raw of ids || []) {
+      const id = String(raw || '').trim()
+      if (!id || seen.has(id)) continue
+      seen.add(id)
+      const hit = arr.find(u => String(u.id) === id) ||
+        fallback.find(u => String(u.id) === id)
+      out.push({
+        id,
+        name: hit?.name || id
+      })
+    }
+    return out
+  }
+
   async function syncDeptUsersFromRemote ({ quiet = false } = {}) {
     setDeptUsersLoading(true)
     try {
@@ -491,6 +534,7 @@ function DiaryPanelInner () {
       setDeptUsers(list)
       const head = pickDefaultDeptHead(list)
       if (head?.id) setDeptHeadId(head.id)
+      refreshCopyUserDefaults(list)
       if (!quiet) message.success(`已全量同步 ${list.length} 名负责人/人员`)
       return list
     } catch (e) {
@@ -512,6 +556,31 @@ function DiaryPanelInner () {
       return local
     }
     return syncDeptUsersFromRemote({ quiet: true })
+  }
+
+  function deptUserSelectOptions (extraIds = []) {
+    const map = new Map()
+    for (const u of deptUsers) {
+      map.set(String(u.id), {
+        value: String(u.id),
+        label: u.deptName ? `${u.name}（${u.deptName}）` : u.name
+      })
+    }
+    // 默认抄送人 id 可能尚未出现在本地名单，补上姓名标签
+    for (const kind of ['ot', 'leave']) {
+      for (const u of pickDefaultCopyUsers(kind, deptUsers)) {
+        if (!map.has(String(u.id))) {
+          map.set(String(u.id), { value: String(u.id), label: u.name || u.id })
+        }
+      }
+    }
+    for (const id of extraIds || []) {
+      const sid = String(id || '')
+      if (sid && !map.has(sid)) {
+        map.set(sid, { value: sid, label: sid })
+      }
+    }
+    return [...map.values()]
   }
 
   async function syncLeaveTypesFromRemote ({ quiet = false } = {}) {
@@ -649,13 +718,18 @@ function DiaryPanelInner () {
       message.warning('结束时间应晚于开始时间，或填写有效时长')
       return
     }
+    const copyUsers = resolveCopyUsersFromIds(otCopyUserIds, deptUsers)
+    saveLastCopyUsers('ot', copyUsers)
     const overrides = {
       step1_user,
       step1_userName,
       startTime: draft.startTime,
       endTime: draft.endTime,
       duration,
-      reason: draft.reason || buildOvertimeDefaults(entry).reason
+      reason: draft.reason || buildOvertimeDefaults(entry).reason,
+      copyUsers,
+      copyUser: copyUsers.map(u => u.id).join(','),
+      copyUserName: copyUsers.map(u => u.name).join(',')
     }
 
     const doSubmit = async (force = false) => {
@@ -702,10 +776,15 @@ function DiaryPanelInner () {
     const step1_user = String(deptHeadId || head.id)
     const step1_userName = head?.name || getLastDeptHead()?.name || ''
     saveLastDeptHead({ id: step1_user, name: step1_userName })
+    const copyUsers = resolveCopyUsersFromIds(leaveCopyUserIds, deptUsers)
+    saveLastCopyUsers('leave', copyUsers)
     const overrides = {
       step1_user,
       step1_userName,
-      leaveType: entry.leaveType || '事假'
+      leaveType: entry.leaveType || '事假',
+      copyUsers,
+      copyUser: copyUsers.map(u => u.id).join(','),
+      copyUserName: copyUsers.map(u => u.name).join(',')
     }
 
     const doSubmit = async (force = false) => {
@@ -916,38 +995,30 @@ function DiaryPanelInner () {
     if (next.projectId) setLastProjectId(next.projectId)
     // content / project / date change after sync → need re-transfer
     const prev = listDiaryEntries().find(x => x.id === next.id)
+    const dateChanged = prev && String(prev.date || '') !== String(next.date || '')
+    const projectChanged = prev && String(prev.projectId || '') !== String(next.projectId || '')
     if (
       prev?.transferred &&
       (
         String(prev.content || '') !== String(next.content || '') ||
-        String(prev.projectId || '') !== String(next.projectId || '') ||
-        String(prev.date || '') !== String(next.date || '') ||
+        projectChanged ||
+        dateChanged ||
         String(prev.tomorrowPlan || '') !== String(next.tomorrowPlan || '') ||
         String(prev.remarks || '') !== String(next.remarks || '')
       )
     ) {
       next.transferred = false
     }
+    // 改日期/项目后必须丢掉旧 remoteDailyId，否则会与原日期新日志共用一个远程 id
+    if (dateChanged || projectChanged) {
+      next.remoteDailyId = ''
+      next.transferred = false
+      next.transferredAt = 0
+    }
     let saved = saveDiaryEntry(createDiaryEntry(next))
     setEditing(null)
     message.success('已保存')
-    // 未发送：从工作台记录监听；仍无则标记未同步（月底一键可补传）
-    if (saved && !saved.transferred) {
-      scheduleDiaryRemoteListen(saved)
-    }
-    // 检测是否已有加班/请假流程并关联 id
-    if (saved && ((saved.overtime && saved.overtimeHours) || (saved.leave && saved.leaveHours))) {
-      reconcileDiaryApprovals(saved).then((patch) => {
-        if (!patch || !Object.keys(patch).length) return
-        saveDiaryEntry(createDiaryEntry({
-          ...saved,
-          ...patch,
-          id: saved.id,
-          createdAt: saved.createdAt,
-          updatedAt: saved.updatedAt
-        }))
-      }).catch(() => {})
-    }
+    // 不再后台监听/重试工作台；需要同步时打开日志页点「传输」即可
   }
 
   async function transferDiaryEntry (entry) {
@@ -1183,6 +1254,7 @@ function DiaryPanelInner () {
     const ot = otByDate.get(key)
     const lv = leaveByDate.get(key)
     const cl = compByDate.get(key)
+    const trip = tripByDate.get(key)
     const n = countByDate.get(key) || 0
     const missing = scheduleSettings.enabled &&
       scheduleSettings.markMissing !== false &&
@@ -1223,6 +1295,9 @@ function DiaryPanelInner () {
             : null}
           {cl
             ? <span className='ops-diary-cell-comp' title={cl.hours ? `调休 ${cl.hours} 小时` : '调休'}>{cl.hours ? `调${cl.hours}h` : '调休'}</span>
+            : null}
+          {trip
+            ? <span className='ops-diary-cell-trip' title='出差'>差</span>
             : null}
           {n > 1 ? <span className='ops-diary-cell-count' title={`${n} 条日志`}>{n}</span> : null}
         </div>
@@ -1724,10 +1799,18 @@ function DiaryPanelInner () {
                 className='mg1b'
                 style={{ width: '100%' }}
                 value={editing.date ? dayjs(editing.date) : null}
-                onChange={(d) => setEditing({
-                  ...editing,
-                  date: d ? d.format('YYYY-MM-DD') : selectedDate
-                })}
+                onChange={(d) => {
+                  const date = d ? d.format('YYYY-MM-DD') : selectedDate
+                  const dateChanged = String(editing.date || '') !== String(date || '')
+                  setEditing({
+                    ...editing,
+                    date,
+                    // 改日期后清空远程关联，避免跨日共用同一日志 id
+                    ...(dateChanged
+                      ? { remoteDailyId: '', transferred: false, transferredAt: 0 }
+                      : {})
+                  })
+                }}
               />
               {editing.date
                 ? (
@@ -2119,10 +2202,7 @@ function DiaryPanelInner () {
                         placeholder='选择部门负责人'
                         optionFilterProp='label'
                         value={deptHeadId || undefined}
-                        options={deptUsers.map(u => ({
-                          value: u.id,
-                          label: u.deptName ? `${u.name}（${u.deptName}）` : u.name
-                        }))}
+                        options={deptUserSelectOptions([deptHeadId])}
                         onOpenChange={(open) => { if (open) ensureDeptUsers() }}
                         onChange={(v) => {
                           setDeptHeadId(v || '')
@@ -2146,6 +2226,62 @@ function DiaryPanelInner () {
                           </div>
                         )}
                       />
+                      {editing.overtime && Number(editing.overtimeHours) > 0
+                        ? (
+                          <>
+                            <div className='pd1b font12'>
+                              加班抄送人（默认尤爽；上次为准，清空后下次仍空）
+                            </div>
+                            <Select
+                              className='mg1b'
+                              mode='multiple'
+                              style={{ width: '100%' }}
+                              showSearch
+                              allowClear
+                              loading={deptUsersLoading}
+                              placeholder='选择加班抄送人（可空）'
+                              optionFilterProp='label'
+                              value={otCopyUserIds}
+                              options={deptUserSelectOptions(otCopyUserIds)}
+                              onOpenChange={(open) => { if (open) ensureDeptUsers() }}
+                              onChange={(ids) => {
+                                const next = Array.isArray(ids) ? ids.map(String) : []
+                                setOtCopyUserIds(next)
+                                saveLastCopyUsers('ot', resolveCopyUsersFromIds(next, deptUsers))
+                              }}
+                              notFoundContent={deptUsersLoading ? '加载中…' : '暂无人员，可全量同步'}
+                            />
+                          </>
+                          )
+                        : null}
+                      {editing.leave && Number(editing.leaveHours) > 0
+                        ? (
+                          <>
+                            <div className='pd1b font12'>
+                              请假抄送人（默认王桂荣/林毅/尤爽；上次为准，清空后下次仍空）
+                            </div>
+                            <Select
+                              className='mg1b'
+                              mode='multiple'
+                              style={{ width: '100%' }}
+                              showSearch
+                              allowClear
+                              loading={deptUsersLoading}
+                              placeholder='选择请假抄送人（可空）'
+                              optionFilterProp='label'
+                              value={leaveCopyUserIds}
+                              options={deptUserSelectOptions(leaveCopyUserIds)}
+                              onOpenChange={(open) => { if (open) ensureDeptUsers() }}
+                              onChange={(ids) => {
+                                const next = Array.isArray(ids) ? ids.map(String) : []
+                                setLeaveCopyUserIds(next)
+                                saveLastCopyUsers('leave', resolveCopyUsersFromIds(next, deptUsers))
+                              }}
+                              notFoundContent={deptUsersLoading ? '加载中…' : '暂无人员，可全量同步'}
+                            />
+                          </>
+                          )
+                        : null}
                       <Space wrap>
                         {editing.overtime && Number(editing.overtimeHours) > 0
                           ? (
