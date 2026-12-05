@@ -290,6 +290,31 @@ class Tab extends Component {
     tab.isEditting = true
   }
 
+  /** Right-click quick edit: open the bookmark / connection settings form. */
+  quickEdit = () => {
+    const { tab } = this.props
+    const { store } = window
+    let item = null
+    if (tab.srcId && store.bookmarksMap?.get) {
+      item = store.bookmarksMap.get(tab.srcId)
+    }
+    if (!item && tab.srcId && Array.isArray(store.bookmarks)) {
+      item = store.bookmarks.find(b => b.id === tab.srcId)
+    }
+    if (!item) {
+      // Fall back to editing a copy of the current tab as a connection item
+      item = {
+        ...pick(tab, [
+          'title', 'host', 'port', 'user', 'password', 'authType',
+          'privateKey', 'passphrase', 'type', 'encode', 'startDirectory',
+          'proxy', 'sshTunnel', 'color', 'description', 'id'
+        ]),
+        id: tab.srcId || tab.id
+      }
+    }
+    store.openBookmarkEdit(item)
+  }
+
   handleBlur = () => {
     const { tab } = this.props
     const { titleTemp, title, host } = tab
@@ -391,6 +416,11 @@ class Tab extends Component {
         key: 'doRename',
         icon: <iconsMap.EditOutlined />,
         label: e('rename')
+      },
+      {
+        key: 'quickEdit',
+        icon: <iconsMap.EditOutlined />,
+        label: e('quickEdit')
       },
       !window.store.isMobile && {
         key: 'togglePin',

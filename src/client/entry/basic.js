@@ -70,6 +70,7 @@ async function load () {
         sessionLogDirHint: '不选择文件夹则不记录日志；连接后会在窗口顶部显示实际路径',
         createBookmarkByAI: 'AI 智能创建书签',
         quickConnect: '快速连接',
+        quickEdit: '快速编辑',
         transferHistory: '传输历史',
         settingSync: '云同步',
         dataMigrate: '数据库路径',
@@ -81,7 +82,10 @@ async function load () {
       }
     }
     const lang = window.getLang()
-    const str = _get(lang, `[${txt}]`) || txt
+    const enDefaults = {
+      quickEdit: 'Quick Edit'
+    }
+    const str = _get(lang, `[${txt}]`) || enDefaults[txt] || txt
     return window.capitalizeFirstLetter(str)
   }
   await loadWorker()

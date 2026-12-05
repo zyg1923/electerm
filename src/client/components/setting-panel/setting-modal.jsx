@@ -5,7 +5,7 @@
 import { auto } from 'manate/react'
 import { pick } from 'lodash-es'
 import { Tabs, Spin } from 'antd'
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import SettingModal from './setting-wrap'
 import TransferCenter from '../sidebar/transfer-center'
 import LazyBoundary from '../common/lazy-boundary'
@@ -205,7 +205,12 @@ export default auto(function SettingModalWrap (props) {
     transferHistory
   } = props.store
   const show = showModal === modals.setting
-  if (!show) {
+  // Keep setting drawer mounted after first open so re-open is not a cold remount.
+  const [mounted, setMounted] = useState(show)
+  useEffect(() => {
+    if (show) setMounted(true)
+  }, [show])
+  if (!mounted) {
     return null
   }
   const queue = fileTransfers || []

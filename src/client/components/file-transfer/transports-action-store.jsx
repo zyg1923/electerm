@@ -28,8 +28,11 @@ export default class TransportsActionStore extends Component {
   }
 
   componentDidUpdate (prevProps) {
+    const prevPool = Number(prevProps.config?.transferConcurrency)
+    const nextPool = Number(this.props.config?.transferConcurrency)
     if (
-      prevProps.fileTransferChanged !== this.props.fileTransferChanged
+      prevProps.fileTransferChanged !== this.props.fileTransferChanged ||
+      prevPool !== nextPool
     ) {
       this.control()
     }
@@ -69,15 +72,39 @@ export default class TransportsActionStore extends Component {
     }
   }
 
+  patchTransfer = (id, update) => {
+    const q = refsStatic.get('transfer-queue')
+    if (q && typeof q.addToQueue === 'function') {
+      q.addToQueue('update', id, update)
+      return
+    }
+    // Fallback if queue not mounted yet — still must start transfers
+    window.store.updateTransfer?.(id, update)
+  }
+
   control = async () => {
     const { store } = window
     const {
       fileTransfers
     } = store
+    const now = Date.now()
+    if (!this.pendingInitAt) {
+      this.pendingInitAt = new Map()
+    }
+    // Drop stale pending locks (>3s) so a failed queue update cannot block forever
     this.pendingInitIds = new Set(
       Array.from(this.pendingInitIds).filter(id => {
         const transfer = fileTransfers.find(t => t.id === id)
-        return transfer && transfer.inited !== true
+        if (!transfer || transfer.inited === true) {
+          this.pendingInitAt.delete(id)
+          return false
+        }
+        const since = this.pendingInitAt.get(id) || now
+        if (now - since > 3000) {
+          this.pendingInitAt.delete(id)
+          return false
+        }
+        return true
       })
     )
 
@@ -89,18 +116,15 @@ export default class TransportsActionStore extends Component {
         inited,
         id
       } = t
-      if (typeTo === typeFrom && !inited) {
-        refsStatic.get('transfer-queue')?.addToQueue(
-          'update',
-          id,
-          {
-            inited: true
-          }
-        )
+      if (typeTo === typeFrom && !inited && t.pausing !== true && !t.error) {
+        this.patchTransfer(id, {
+          inited: true
+        })
       }
     }
 
-    // Global thread pool: one file that takes all slots blocks the next files
+    // Global thread pool cap. Each file defaults to 1 thread (desiredConcurrency);
+    // multi-thread is opt-in per task and still clamped by free slots.
     const threadBudget = Math.max(1, Math.min(256, Number(store.config?.transferConcurrency) || 8))
     let usedThreads = 0
     for (const t of fileTransfers) {
@@ -112,6 +136,8 @@ export default class TransportsActionStore extends Component {
       usedThreads += Math.max(1, Number(t.assignedConcurrency) || Number(t.concurrency) || 1)
     }
 
+    // Oversell (e.g. pool shrunk 8→1 while a file still holds 8) must not
+    // drop waiting tasks — just wait for slots. Never cancel unfinished work.
     if (usedThreads >= threadBudget) {
       return
     }
@@ -143,27 +169,37 @@ export default class TransportsActionStore extends Component {
         break
       }
 
+      // Folders stay single-thread; files default to 1 unless user set more
+      const isDir = !!(tr.fromFile?.isDirectory)
+      const rawDesired = Number(tr.desiredConcurrency)
+      const desired = isDir
+        ? 1
+        : (Number.isFinite(rawDesired) && rawDesired > 0 ? rawDesired : 1)
       const fileSize = Number(tr.size) || Number(tr.fromFile?.size) || 0
-      const plan = planFileTransfer(store.config || {}, fileSize)
+      const plan = planFileTransfer(store.config || {}, fileSize, {
+        desiredConcurrency: desired
+      })
       const free = threadBudget - usedThreads
+      // Prefer user's desired count, but never above free pool slots
       const grant = Math.max(1, Math.min(plan.threads, free))
       if (grant <= 0 || free <= 0) {
         break
       }
       usedThreads += grant
       this.pendingInitIds.add(id)
-      const label = plan.chunked
+      this.pendingInitAt.set(id, now)
+      const label = grant > 1
         ? `${plan.chunkSizeValue}${plan.chunkSizeUnit} × ${grant}`
-        : '不分片'
-      refsStatic.get('transfer-queue')?.addToQueue(
-        'update',
+        : (plan.chunked ? `${plan.chunkSizeValue}${plan.chunkSizeUnit} × 1` : '不分片')
+      this.patchTransfer(
         id,
         {
           inited: true,
+          desiredConcurrency: desired,
           assignedConcurrency: grant,
           concurrency: grant,
           chunkSize: plan.chunkSize,
-          chunked: plan.chunked,
+          chunked: grant > 1,
           chunkSizeValue: plan.chunkSizeValue,
           chunkSizeUnit: plan.chunkSizeUnit,
           transferSliceLabel: label

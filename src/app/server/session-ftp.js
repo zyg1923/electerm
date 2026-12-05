@@ -1,7 +1,7 @@
 const FtpClientWrapper = require('./ftp-client')
 const { TerminalBase } = require('./session-base')
 const { commonExtends } = require('./session-common')
-const { readRemoteFile, writeRemoteFile } = require('./ftp-file')
+const { readRemoteFile, readRemoteFileAsBase64, writeRemoteFile } = require('./ftp-file')
 const { Readable, PassThrough } = require('stream')
 const { posix: path } = require('path')
 const globalState = require('./global-state')
@@ -273,6 +273,10 @@ class Ftp extends TerminalBase {
 
   async readFile (remotePath, client) {
     return this.withOperationClient(currentClient => readRemoteFile(currentClient, remotePath), client)
+  }
+
+  async readFileAsBase64 (remotePath, client) {
+    return this.withOperationClient(currentClient => readRemoteFileAsBase64(currentClient, remotePath), client)
   }
 
   async writeFile (remotePath, str, mode, client) {

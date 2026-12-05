@@ -113,21 +113,11 @@ export function NotificationContainer () {
     />
   ))
 
-  const leftNots = nots.filter(n => n.placement === 'bottom-left')
-  const defaultNots = nots.filter(n => n.placement !== 'bottom-left')
+  // 统一右下角；兼容旧 placement: bottom-left
   return (
-    <>
-      <div className='notification-container'>
-        {renderList(defaultNots)}
-      </div>
-      {leftNots.length
-        ? (
-          <div className='notification-container is-bottom-left'>
-            {renderList(leftNots)}
-          </div>
-          )
-        : null}
-    </>
+    <div className='notification-container'>
+      {renderList(nots)}
+    </div>
   )
 }
 

@@ -29,15 +29,31 @@ contextBridge.exposeInMainWorld(
       ipcRenderer.removeListener(event, cb)
     },
     runGlobalAsync: (name, ...args) => {
+      // contextBridge already structured-clones page→preload args; keep a
+      // JSON round-trip here so accidental Proxies/functions never hit IPC.
+      let plainArgs = args
+      try {
+        plainArgs = JSON.parse(JSON.stringify(args))
+      } catch (e) {
+        console.error('[preload] runGlobalAsync clone failed', name, e)
+        throw e
+      }
       return ipcRenderer.invoke('async', {
         name,
-        args
+        args: plainArgs
       })
     },
     runSync: (name, ...args) => {
+      let plainArgs = args
+      try {
+        plainArgs = JSON.parse(JSON.stringify(args))
+      } catch (e) {
+        console.error('[preload] runSync clone failed', name, e)
+        throw e
+      }
       return ipcRenderer.sendSync('sync-func', {
         name,
-        args
+        args: plainArgs
       })
     },
     /** Must be called synchronously inside dragstart for OS file drag-out */

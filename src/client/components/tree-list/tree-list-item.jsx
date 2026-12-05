@@ -79,17 +79,23 @@ function TreeListItem (props) {
       />
       )
     : null
-  const title = isGroup
+  // Prefer short display name; long host/remark stay in tooltip so they don't cover ops
+  const rawTitle = isGroup
     ? (item && typeof item === 'object' ? (item.title || '') : '')
-    : (props.itemLabel || '')
-  const titleAll = String(title || '') + (item?.description ? ' - ' + item.description : '')
+    : (item?.title || props.itemLabel || '')
+  const title = String(rawTitle || '')
+  const titleAll = title +
+    (item?.description ? ' - ' + item.description : '') +
+    (!isGroup && item?.host
+      ? ` · ${(item.username || '') && (item.username + '@')}${item.host}${item.port ? ':' + item.port : ''}`
+      : '')
   const titleTip = !isGroup
     ? `${titleAll} · 双击${window.translate('connect')}`
     : titleAll
   const titleHighlight = isGroup
     ? title || 'default'
     : highlight(
-      String(title || ''),
+      title || String(props.itemLabel || ''),
       props.keyword
     )
   const propsAll = {

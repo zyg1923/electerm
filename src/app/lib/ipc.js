@@ -323,7 +323,20 @@ function initIpc () {
     },
     pingAppUrl: () => pingAppUrl(),
     ensureDevFrontend: () => ensureDevFrontend(),
-    workbenchHttpRequest: (options) => workbenchHttpRequest(options)
+    workbenchHttpRequest: (options) => workbenchHttpRequest(options),
+    getFileIcon: async (filePath, size = 'small') => {
+      const p = String(filePath || '').trim()
+      if (!p) return null
+      try {
+        const img = await app.getFileIcon(p, {
+          size: size === 'normal' ? 'normal' : 'small'
+        })
+        if (!img || img.isEmpty()) return null
+        return img.toDataURL()
+      } catch (err) {
+        return null
+      }
+    }
   }
   ipcMain.handle('async', (event, { name, args }) => {
     const trusted = isTrustedIpcSender(event)

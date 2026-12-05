@@ -324,6 +324,7 @@ export const instSftpKeys = [
   'mv',
   'cp',
   'readFile',
+  'readFileAsBase64',
   'writeFile'
 ]
 export const zmodemTransferPackSize = 1024 * 8

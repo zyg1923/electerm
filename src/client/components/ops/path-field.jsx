@@ -2,9 +2,15 @@
  * Path box with a browser that uses the same list layout as the remote file panel.
  */
 
-import { useState } from 'react'
-import { Button, Modal, Space, message } from 'antd'
-import { ApartmentOutlined, CaretDownOutlined, CaretRightOutlined, UnorderedListOutlined } from '@ant-design/icons'
+import { useRef, useState } from 'react'
+import { Button, Input, Modal, Space, message } from 'antd'
+import {
+  ApartmentOutlined,
+  CaretDownOutlined,
+  CaretRightOutlined,
+  FilterOutlined,
+  UnorderedListOutlined
+} from '@ant-design/icons'
 import { EnhancedInput, EnhancedTextArea } from './input-tools'
 import { refs } from '../common/ref'
 import { fileTypeMap } from '../../common/constants'
@@ -16,15 +22,23 @@ import ExtIcon from '../sftp/file-icon'
 import { listLocalDirectory } from '../sftp/file-read'
 import { execCmd } from '../terminal/terminal-apis'
 import { getItem, setItem } from '../../common/safe-local-storage'
+import {
+  buildMetaKey,
+  comparePinThenColor,
+  getFileMeta,
+  normalizeColorInput
+} from '../sftp/sftp-file-meta'
+import { colDef, colMin, totalColWidth } from '../sftp/sftp-col-width'
 import '../sftp/sftp.styl'
+import '../sftp/sftp-file-meta.styl'
 
 const e = window.translate
 
-const columns = [
-  { id: 'name', size: 46, label: '名称' },
-  { id: 'size', size: 14, label: '大小' },
-  { id: 'modifyTime', size: 24, label: '修改时间' },
-  { id: 'mode', size: 16, label: '权限' }
+const DEFAULT_COLS = [
+  { id: 'name', label: '名称' },
+  { id: 'size', label: '大小' },
+  { id: 'modifyTime', label: '修改时间' },
+  { id: 'color', label: '颜色' }
 ]
 
 function shellQuote (p) {
@@ -230,9 +244,29 @@ function crumbsOf (fullPath) {
   return fullPath === '/' ? [{ label: '/', path: '/' }] : crumbs
 }
 
-function sortEntries (entries, sortKey, sortDir) {
+function metaForPath (tabId, dir, name) {
+  const tab = tabOf(tabId)
+  const remote = isRemoteTab(tab)
+  const full = resolve(dir || '/', name)
+  const key = buildMetaKey({
+    host: remote ? (tab?.host || '') : '',
+    type: remote ? 'remote' : 'local',
+    path: full
+  })
+  return getFileMeta(key)
+}
+
+function sortEntries (entries, sortKey, sortDir, tabId, cwd) {
   const dir = sortDir === 'desc' ? -1 : 1
   return [...entries].sort((a, b) => {
+    if (sortKey === 'color') {
+      const ma = metaForPath(tabId, cwd, a.name)
+      const mb = metaForPath(tabId, cwd, b.name)
+      const cmp = comparePinThenColor(
+        ma, mb, a.name, b.name, !!a.isDirectory, !!b.isDirectory
+      )
+      return dir * cmp
+    }
     if (a.isDirectory !== b.isDirectory) {
       return a.isDirectory ? -1 : 1
     }
@@ -258,6 +292,14 @@ function PathBrowser ({ open, tabId, initial, onClose, onPick, multiple = false 
   const [expanded, setExpanded] = useState({})
   const [cache, setCache] = useState({})
   const [treeLoading, setTreeLoading] = useState({})
+  const [q, setQ] = useState('')
+  const [filterOpen, setFilterOpen] = useState(false)
+  const [columns, setColumns] = useState(() => DEFAULT_COLS.map(c => ({
+    ...c,
+    size: colDef(c.id),
+    min: colMin(c.id)
+  })))
+  const resizeRef = useRef(null)
 
   async function load (dir) {
     setLoading(true)
@@ -311,7 +353,47 @@ function PathBrowser ({ open, tabId, initial, onClose, onPick, multiple = false 
   }
 
   const atRoot = !cwd || cwd === '/' || /^[a-zA-Z]:\\?$/.test(cwd)
-  const rows = sortEntries(entries, sortKey, sortDir)
+  const qLower = String(q || '').trim().toLowerCase()
+  const filtered = !qLower
+    ? entries
+    : entries.filter(item => {
+      if (item.isParent) return true
+      const meta = metaForPath(tabId, cwd, item.name)
+      const blob = [
+        item.name,
+        meta?.note || '',
+        (meta?.tags || []).join(' '),
+        normalizeColorInput(meta?.color) || '',
+        meta?.sortWeight != null ? String(meta.sortWeight) : '',
+        Object.entries(meta?.fields || {}).map(([k, v]) => `${k} ${v}`).join(' ')
+      ].join('\n').toLowerCase()
+      return blob.includes(qLower)
+    })
+  const rows = sortEntries(filtered, sortKey, sortDir, tabId, cwd)
+  const tableW = Math.max(totalColWidth(columns), 320)
+
+  function startColResize (index, e) {
+    e.preventDefault()
+    e.stopPropagation()
+    const startX = e.clientX
+    const startW = Number(columns[index].size) || colMin(columns[index].id)
+    const onMove = (ev) => {
+      const min = colMin(columns[index].id)
+      const nextW = Math.max(min, startW + (ev.clientX - startX))
+      setColumns(prev => prev.map((c, i) => (i === index ? { ...c, size: nextW } : c)))
+    }
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('mouseup', onUp)
+      document.body.style.cursor = ''
+      document.body.style.userSelect = ''
+      resizeRef.current = null
+    }
+    document.body.style.cursor = 'col-resize'
+    document.body.style.userSelect = 'none'
+    window.addEventListener('mousemove', onMove)
+    window.addEventListener('mouseup', onUp)
+  }
 
   function entryByPath (full) {
     const rootHit = rows.find(item => resolve(cwd, item.name) === full)
@@ -399,23 +481,40 @@ function PathBrowser ({ open, tabId, initial, onClose, onPick, multiple = false 
   }
 
   function renderCells (item) {
+    const meta = item.isParent ? null : metaForPath(tabId, cwd, item.name)
     return columns.map(col => {
       let value = ''
+      const w = Number(col.size) || colDef(col.id)
       if (col.id === 'name') {
         value = item.name
       } else if (col.id === 'size') {
         value = showSize(item)
       } else if (col.id === 'modifyTime') {
         value = showTime(item)
+      } else if (col.id === 'color') {
+        const hex = normalizeColorInput(meta?.color)
+        value = (
+          <span className='sftp-meta-color-cell'>
+            {hex
+              ? <span className='sftp-meta-color-dot' style={{ background: hex }} />
+              : <span className='sftp-meta-color-dot is-empty' />}
+            {meta?.sortWeight != null
+              ? <span className='sftp-meta-weight'>#{meta.sortWeight}</span>
+              : null}
+          </span>
+        )
       } else if (col.id === 'mode') {
         value = item.isParent ? '' : showMode(item.mode)
       }
+      const isGrow = col.id === 'name'
       return (
         <div
           key={col.id}
-          className={`sftp-file-prop shi-${col.id}`}
-          style={{ width: col.size + '%', flexBasis: col.size + '%' }}
-          title={value}
+          className={`sftp-file-prop shi-${col.id}` + (isGrow ? ' is-grow' : '')}
+          style={isGrow
+            ? { flex: `1 1 ${w}px`, minWidth: w }
+            : { width: w, flex: `0 0 ${w}px`, minWidth: w }}
+          title={typeof value === 'string' ? value : undefined}
         >
           {col.id === 'name' ? <ExtIcon file={item} className='mg1r' /> : null}
           {item.isSymbol && col.id === 'name' ? <sup className='color-blue symbolic-link-icon'>*</sup> : null}
@@ -426,7 +525,7 @@ function PathBrowser ({ open, tabId, initial, onClose, onPick, multiple = false 
   }
 
   function renderTreeNodes (list, parentPath, level) {
-    return sortEntries(list, sortKey, sortDir).map(item => {
+    return sortEntries(list, sortKey, sortDir, tabId, parentPath).map(item => {
       const full = resolve(parentPath, item.name)
       const openNode = !!expanded[full]
       return (
@@ -524,9 +623,9 @@ function PathBrowser ({ open, tabId, initial, onClose, onPick, multiple = false 
     >
       <div className='ops-file-editor'>
         {multiHint ? <div className='pd1b font12'>{multiHint}</div> : null}
-        <Space className='mg1b' style={{ width: '100%' }}>
+        <Space className='mg1b' style={{ width: '100%' }} wrap>
           <EnhancedInput
-            style={{ width: 520 }}
+            style={{ width: 420, maxWidth: '100%' }}
             value={pathDraft}
             placeholder='输入路径后回车'
             onChange={e => setPathDraft(e.target.value)}
@@ -558,49 +657,111 @@ function PathBrowser ({ open, tabId, initial, onClose, onPick, multiple = false 
             </div>
           </div>
         </div>
+        <div className={'sftp-meta-filter-wrap' + (filterOpen ? ' is-open' : '')}>
+          <div
+            className='sftp-meta-filter-drag'
+            title='点击展开筛选'
+            onClick={() => setFilterOpen(v => !v)}
+          >
+            <span className='sftp-meta-filter-drag-bar' />
+          </div>
+          <div className='sftp-meta-filter-bar'>
+            <Button
+              size='small'
+              type='text'
+              className='sftp-meta-filter-toggle'
+              onClick={() => setFilterOpen(v => !v)}
+            >
+              <FilterOutlined />
+              {filterOpen ? '收起' : '筛选'}
+              {q ? <span className='sftp-meta-filter-dot' /> : null}
+            </Button>
+            <Input
+              size='small'
+              allowClear
+              className='sftp-meta-filter-q'
+              placeholder='搜索名称 / 备注 / 标签 / 字段 / 颜色'
+              value={q}
+              onChange={e => setQ(e.target.value)}
+              onFocus={() => setFilterOpen(true)}
+            />
+            {q
+              ? <Button size='small' type='link' onClick={() => setQ('')}>清除</Button>
+              : null}
+          </div>
+        </div>
         <div className='sftp-table relative'>
-          {
-            view === 'list'
-              ? (
-                <div className='sftp-file-table-header relative' style={{ display: 'flex' }}>
-                  {columns.map(col => (
-                    <div
-                      key={col.id}
-                      className={'sftp-header-item sftp-header-box shi-' + col.id + (sortKey === col.id ? ' is-sorting' : '')}
-                      style={{ width: col.size + '%', cursor: 'pointer' }}
-                      onClick={() => toggleSort(col.id)}
-                    >
-                      {col.label || e(col.id)}
-                    </div>
-                  ))}
-                </div>
-                )
-              : null
-          }
-          <div className={'sftp-table-content overscroll-y relative' + (view === 'tree' ? ' sftp-tree-content' : '')} style={{ height: 360 }}>
-            {loading ? <div className='pd1'>正在读取…</div> : null}
+          <div className='sftp-table-hscroll'>
             {
-              !atRoot
-                ? renderRow({ name: '..', isDirectory: true, isParent: true }, () => load(resolve(cwd, '..')))
+              view === 'list'
+                ? (
+                  <div
+                    className='sftp-file-table-header relative'
+                    style={{ minWidth: tableW }}
+                  >
+                    <div className='sftp-header-row' style={{ minWidth: tableW }}>
+                      {columns.map((col, index) => {
+                        const isGrow = col.id === 'name'
+                        return (
+                          <div
+                            key={col.id}
+                            className={'sftp-header-col' + (isGrow ? ' is-grow' : '')}
+                            style={isGrow
+                              ? { flex: `1 1 ${col.size}px`, minWidth: col.min }
+                              : {
+                                  width: col.size,
+                                  flex: `0 0 ${col.size}px`,
+                                  minWidth: col.min
+                                }}
+                          >
+                            <div
+                              className={'sftp-header-item sftp-header-box shi-' + col.id + (sortKey === col.id ? ' is-sorting' : '')}
+                              style={{ cursor: 'pointer' }}
+                              onClick={() => toggleSort(col.id)}
+                            >
+                              {col.label || e(col.id)}
+                            </div>
+                            <div
+                              className='sftp-col-resizer'
+                              title='拖动调整列宽'
+                              onMouseDown={(ev) => startColResize(index, ev)}
+                            />
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </div>
+                  )
                 : null
             }
-            {
-              view === 'tree'
-                ? renderTreeNodes(entries, cwd, 0)
-                : rows.map(item => renderRow(item, () => {
-                  const full = resolve(cwd, item.name)
-                  if (item.isDirectory) {
-                    load(full)
-                    return
-                  }
-                  if (multiple) {
-                    toggleSelect(full)
-                    return
-                  }
-                  onPick(full)
-                }))
-            }
-            {!loading && !rows.length ? <div className='pd1'>这个目录是空的</div> : null}
+            <div
+              className={'sftp-table-content overscroll-y relative' + (view === 'tree' ? ' sftp-tree-content' : '')}
+              style={{ height: 360, minWidth: tableW }}
+            >
+              {loading ? <div className='pd1'>正在读取…</div> : null}
+              {
+                !atRoot
+                  ? renderRow({ name: '..', isDirectory: true, isParent: true }, () => load(resolve(cwd, '..')))
+                  : null
+              }
+              {
+                view === 'tree'
+                  ? renderTreeNodes(filtered, cwd, 0)
+                  : rows.map(item => renderRow(item, () => {
+                    const full = resolve(cwd, item.name)
+                    if (item.isDirectory) {
+                      load(full)
+                      return
+                    }
+                    if (multiple) {
+                      toggleSelect(full)
+                      return
+                    }
+                    onPick(full)
+                  }))
+              }
+              {!loading && !rows.length ? <div className='pd1'>{q ? '没有匹配项' : '这个目录是空的'}</div> : null}
+            </div>
           </div>
         </div>
       </div>

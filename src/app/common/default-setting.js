@@ -43,7 +43,7 @@ module.exports = exports.default = {
   keepaliveInterval: 10000,
   transferChunkSize: 32,
   transferChunkSizeUnit: 'KB',
-  transferConcurrency: 64,
+  transferConcurrency: 8,
   transferChunkEnabled: true,
   backspaceMode: '^?',
   shiftEnterMode: '\\n',
@@ -71,7 +71,8 @@ module.exports = exports.default = {
   filePropsEnabled: [
     'name',
     'size',
-    'modifyTime'
+    'modifyTime',
+    'color'
   ],
   hideIP: false,
   dataSyncSelected: 'all',

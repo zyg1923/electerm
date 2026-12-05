@@ -45,6 +45,7 @@ const {
   readOpsConfigJson,
   writeOpsConfigJson
 } = require('./db-paths-config')
+const { exportDbBackup } = require('./db-backup')
 
 module.exports = {
   getStorageKey,
@@ -57,6 +58,12 @@ module.exports = {
   setDbPaths: (partial = {}) => {
     // Persist only; active connections keep old paths until restart
     return writeDbPathsConfig(partial)
+  },
+  exportDbBackup: (destDir) => {
+    const paths = typeof dbApi.getDbPaths === 'function'
+      ? dbApi.getDbPaths()
+      : getResolvedDbPaths()
+    return exportDbBackup(destDir, paths || {})
   },
   readOpsConfigJson: () => readOpsConfigJson(),
   writeOpsConfigJson: (data) => writeOpsConfigJson(data),
@@ -189,6 +196,7 @@ module.exports = {
         'statAsync',
         'lstatAsync',
         'cp',
+        'abortCp',
         'mv',
         'mkdir',
         'touch',

@@ -25,7 +25,14 @@ function selectBetween (host, startId, endId) {
   })
 }
 
-function parentOffset (root) {
+/** 虚拟列表相对滚动容器内容顶部的偏移（表头 / 空文件行 / .. 等） */
+function listOffset (root) {
+  const listEl = root.querySelector?.('.sftp-virtual-list')
+  if (listEl) {
+    return listEl.getBoundingClientRect().top -
+      root.getBoundingClientRect().top +
+      root.scrollTop
+  }
   const parent = root.querySelector?.('.sftp-item.parent-file-item')
   if (!parent) {
     return 0
@@ -41,7 +48,7 @@ function indexAtY (host, clientY) {
     return -1
   }
   const rect = root.getBoundingClientRect()
-  const yInContent = clientY - rect.top + root.scrollTop - parentOffset(root)
+  const yInContent = clientY - rect.top + root.scrollTop - listOffset(root)
   const idx = Math.floor(yInContent / ITEM_SIZE)
   if (!Number.isFinite(idx)) {
     return -1

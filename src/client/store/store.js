@@ -88,7 +88,9 @@ class Store {
   }
 
   get config () {
-    return deepCopy(window.store._config)
+    // Return the live object. Callers must update via setConfig/updateConfig.
+    // deepCopy on every read forced shell/session trees to reconcile on each click.
+    return window.store._config
   }
 
   get currentQuickCommands () {

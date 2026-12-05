@@ -49,5 +49,6 @@ exports.instSftpKeys = [
   'mv',
   'cp',
   'readFile',
+  'readFileAsBase64',
   'writeFile'
 ]

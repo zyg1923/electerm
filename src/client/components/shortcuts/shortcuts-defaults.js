@@ -77,6 +77,11 @@ export default () => {
       shortcutMac: 'meta+shift+l'
     },
     {
+      name: 'terminal_softClear',
+      shortcut: 'ctrl+alt+l',
+      shortcutMac: 'meta+alt+l'
+    },
+    {
       name: 'terminal_selectAll',
       shortcut: 'ctrl+shift+a',
       shortcutMac: 'meta+shift+a'

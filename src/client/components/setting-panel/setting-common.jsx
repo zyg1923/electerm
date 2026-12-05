@@ -592,7 +592,7 @@ export default class SettingCommon extends Component {
           />
         </div>
         <div className='pd1b font12' style={{ opacity: 0.75 }}>
-          开启后按分片大小切块，一个线程干完一块再接下一块。关闭或文件小于一块时不分片（单线程整文件）。分段并发数是全局线程池：一个文件占满后，其它文件排队，不再同时开传。
+          开启后按分片大小切块。每个任务默认单线程；可在传输队列右键「设置线程数」改为多线程（不超过下方上限）。分段并发数是全局线程池上限：已占用的线程会跑完，排队任务等空位后再开传，不会丢弃未完成任务。
         </div>
         {this.renderTransferChunkSize()}
         {
@@ -601,7 +601,7 @@ export default class SettingCommon extends Component {
             min: 1,
             max: 256,
             cls: 'transfer-concurrency'
-          }, '分段并发数')
+          }, '全局线程池上限')
         }
         <div className='pd2b default-download-path-setting'>
           <div className='pd1b'>默认下载目录</div>

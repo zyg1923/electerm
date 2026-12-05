@@ -7,7 +7,7 @@
  * - Sync only on explicit user action (打开日志页 / 传输)，不后台轮询重试。
  */
 
-import { message } from 'antd'
+import { notification } from '../common/notification'
 import {
   fillMissingDiaryEntries,
   hasDiaryUploadableContent,
@@ -204,13 +204,22 @@ export function reportSupplementResult (r) {
   const restHint = r.restUploaded
     ? `（含休息日 ${r.restUploaded} 条）`
     : ''
+  const toast = (type, text) => {
+    // 同步结果与打卡提醒统一右下角
+    const api = notification[type] || notification.info
+    api({
+      message: text,
+      placement: 'bottom-right',
+      duration: 5
+    })
+  }
   if (r.created && !r.pending) {
-    message.success(`已生成本地草稿 ${r.created} 条（仅工作日缺报），请完善内容后再同步`)
+    toast('success', `已生成本地草稿 ${r.created} 条（仅工作日缺报），请完善内容后再同步`)
   } else if (r.created) {
-    message.success(`草稿 ${r.created} 条；已同步 ${r.transferred} 条${restHint}${r.failed ? `，失败 ${r.failed}` : ''}`)
+    toast('success', `草稿 ${r.created} 条；已同步 ${r.transferred} 条${restHint}${r.failed ? `，失败 ${r.failed}` : ''}`)
   } else if (r.pending) {
-    message.success(`已同步未传日报 ${r.transferred} 条${restHint}${r.failed ? `，失败 ${r.failed}` : ''}`)
+    toast('success', `已同步未传日报 ${r.transferred} 条${restHint}${r.failed ? `，失败 ${r.failed}` : ''}`)
   } else {
-    message.info('本周期无需补充（工作日已齐且均已同步）')
+    toast('info', '本周期无需补充（工作日已齐且均已同步）')
   }
 }

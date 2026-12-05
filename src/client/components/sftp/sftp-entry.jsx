@@ -2,7 +2,7 @@ import { Component } from 'react'
 import { refs } from '../common/ref'
 import generate from '../../common/uid'
 import runIdle from '../../common/run-idle'
-import { Spin } from 'antd'
+import { Select, Spin } from 'antd'
 import { notification } from '../common/notification'
 import Modal from '../common/modal'
 import clone from '../../common/to-simple-obj'
@@ -41,7 +41,37 @@ import AddressBar from './address-bar'
 import getProxy from '../../common/get-proxy'
 import { createTerm } from '../terminal/terminal-apis'
 import { getItem, setItem } from '../../common/safe-local-storage'
+import {
+  applyMetaFilterToList,
+  MetaEditorModal,
+  MetaFilterBar,
+  MetaPinRail
+} from './sftp-file-meta-ui'
+import { PathIconPickModal } from './sftp-visual-assets-ui'
+import { migrateAndPurgeLegacyLocalStorage } from '../../common/safe-local-storage'
+import {
+  batchPatchMeta,
+  comparePinThenColor,
+  fileToMetaKey,
+  getFileMeta,
+  listPinnedMetas
+} from './sftp-file-meta'
+import {
+  FilePreviewModal,
+  audioMimeOf,
+  imageMimeOf,
+  resolvePreviewCapability,
+  videoMimeOf,
+  warnIfCannotPreview
+} from './sftp-file-preview'
+import {
+  base64ToArrayBuffer,
+  OFFICE_LIGHT_KINDS
+} from './sftp-office-preview'
+import { filesRef } from '../common/ref'
+import message from '../common/message'
 import './sftp.styl'
+import './sftp-file-meta.styl'
 
 const e = window.translate
 const viewModeKey = type => type === typeMap.local
@@ -49,6 +79,9 @@ const viewModeKey = type => type === typeMap.local
   : `electerm-sftp-view-v3-${type}`
 const panelOpenKey = type => `electerm-sftp-panel-v4-${type}`
 const treeDepthKey = type => `electerm-sftp-tree-depth-${type}`
+// Directory listings change rarely; keep cache for jump-without-spinner.
+// Within TTL: reuse as-is. After TTL: still show cached list, quiet revalidate.
+const DIR_LIST_CACHE_TTL = 90 * 1000
 
 function readStored (key, fallback) {
   try {
@@ -73,7 +106,14 @@ export default class Sftp extends Component {
       inited: false,
       ready: false,
       filePanelRatio: this.readFilePanelRatio(),
-      filePanelLayout: this.readFilePanelLayout()
+      filePanelLayout: this.readFilePanelLayout(),
+      localMetaFilter: {},
+      remoteMetaFilter: {},
+      metaEditor: null,
+      metaEditorFocus: 'all',
+      metaTick: 0,
+      filePreview: null,
+      pathIconPicker: null
     }
     this.retryCount = 0
     this._sessionDead = false
@@ -86,6 +126,11 @@ export default class Sftp extends Component {
   componentDidMount () {
     this.id = 'sftp-' + this.props.tab.id
     refs.add(this.id, this)
+    this._lastActiveSftpType = typeMap.local
+    this.bindMouseSideNav()
+    try {
+      migrateAndPurgeLegacyLocalStorage()
+    } catch (e) {}
     if (this.props.isFtp) {
       this.initFtpData()
     } else {
@@ -166,6 +211,7 @@ export default class Sftp extends Component {
   }
 
   componentWillUnmount () {
+    this.unbindMouseSideNav()
     refs.remove(this.id)
     this.sftp && this.sftp.destroy()
     this.sftp = null
@@ -178,6 +224,160 @@ export default class Sftp extends Component {
     // Clear sort cache to prevent memory leaks
     this._sortCache?.clear()
     this._lastSortArgs = null
+    this._dirListMeta = null
+    this._revalidating = null
+  }
+
+  /** 鼠标侧键：button3=后退，button4=前进 */
+  bindMouseSideNav = () => {
+    this._onMouseSideDown = (e) => {
+      if (e.button !== 3 && e.button !== 4) return
+      if (!this.isEventInThisSftp(e)) return
+      // 阻止 Chromium/Electron 默认的浏览器级前进后退
+      e.preventDefault()
+      e.stopPropagation()
+    }
+    this._onMouseSideUp = (e) => {
+      if (e.button !== 3 && e.button !== 4) return
+      if (!this.isEventInThisSftp(e)) return
+      e.preventDefault()
+      e.stopPropagation()
+      const type = this.resolveNavTypeFromEvent(e)
+      if (e.button === 3) this.navBack(type)
+      else this.navForward(type)
+    }
+    // capture 阶段拦截，避免被系统/浏览器先吃掉
+    window.addEventListener('mousedown', this._onMouseSideDown, true)
+    window.addEventListener('mouseup', this._onMouseSideUp, true)
+    window.addEventListener('auxclick', this._onMouseSideDown, true)
+  }
+
+  unbindMouseSideNav = () => {
+    if (this._onMouseSideDown) {
+      window.removeEventListener('mousedown', this._onMouseSideDown, true)
+      window.removeEventListener('auxclick', this._onMouseSideDown, true)
+    }
+    if (this._onMouseSideUp) {
+      window.removeEventListener('mouseup', this._onMouseSideUp, true)
+    }
+    this._onMouseSideDown = null
+    this._onMouseSideUp = null
+  }
+
+  isEventInThisSftp = (e) => {
+    const wrap = document.getElementById(`id-${this.state.id}`)
+    if (!wrap || !this.isActive?.()) return false
+    const t = e.target
+    if (t && wrap.contains(t)) return true
+    // 侧键有时 target 落在 document/body：用坐标判断是否仍在本面板
+    if (typeof e.clientX === 'number' && typeof e.clientY === 'number') {
+      try {
+        const el = document.elementFromPoint(e.clientX, e.clientY)
+        if (el && wrap.contains(el)) return true
+      } catch (err) {}
+    }
+    return false
+  }
+
+  resolveNavTypeFromEvent = (e) => {
+    const el = e.target?.closest?.('.sftp-local-section, .sftp-remote-section')
+    if (el?.classList?.contains('sftp-remote-section')) {
+      this._lastActiveSftpType = typeMap.remote
+      return typeMap.remote
+    }
+    if (el?.classList?.contains('sftp-local-section')) {
+      this._lastActiveSftpType = typeMap.local
+      return typeMap.local
+    }
+    return this._lastActiveSftpType || typeMap.local
+  }
+
+  sameNavPath = (type, a, b) => {
+    if (!a || !b) return false
+    const norm = (p) => {
+      let s = String(p || '').replace(/\\/g, '/')
+      if (type === typeMap.local && /^[a-zA-Z]:/.test(s)) {
+        s = s.charAt(0).toLowerCase() + s.slice(1)
+      }
+      if (s.length > 1 && s.endsWith('/')) s = s.replace(/\/+$/, '')
+      return s
+    }
+    return norm(a) === norm(b)
+  }
+
+  /** 普通跳转时写入前进/后退栈；fromHistory 时只改 index */
+  buildNavStateUpdate = (type, nextPath, { fromHistory = false, navIndex } = {}) => {
+    const stackKey = `${type}NavStack`
+    const indexKey = `${type}NavIndex`
+    if (fromHistory) {
+      return { [indexKey]: navIndex }
+    }
+    let stack = [...(this.state[stackKey] || [])]
+    let index = Number.isInteger(this.state[indexKey]) ? this.state[indexKey] : -1
+    if (!nextPath) return {}
+    if (index >= 0 && this.sameNavPath(type, stack[index], nextPath)) {
+      return {}
+    }
+    if (index >= 0 && index < stack.length - 1) {
+      stack = stack.slice(0, index + 1)
+    }
+    // 若栈空，先压入当前路径（若有且不同）
+    const cur = this.state[`${type}Path`]
+    if (!stack.length && cur && !this.sameNavPath(type, cur, nextPath)) {
+      stack.push(cur)
+    }
+    stack.push(nextPath)
+    if (stack.length > maxSftpHistory) {
+      stack = stack.slice(stack.length - maxSftpHistory)
+    }
+    return {
+      [stackKey]: stack,
+      [indexKey]: stack.length - 1
+    }
+  }
+
+  /** 首次落到某目录时播种导航栈 */
+  seedNavIfEmpty = (type, path) => {
+    if (!path) return {}
+    const stack = this.state[`${type}NavStack`] || []
+    if (stack.length) return {}
+    return {
+      [`${type}NavStack`]: [path],
+      [`${type}NavIndex`]: 0
+    }
+  }
+
+  canNavBack = (type) => {
+    const index = this.state[`${type}NavIndex`]
+    return Number.isInteger(index) && index > 0
+  }
+
+  canNavForward = (type) => {
+    const stack = this.state[`${type}NavStack`] || []
+    const index = this.state[`${type}NavIndex`]
+    return Number.isInteger(index) && index >= 0 && index < stack.length - 1
+  }
+
+  navBack = (type) => {
+    if (!this.canNavBack(type)) return false
+    this._lastActiveSftpType = type
+    const stack = this.state[`${type}NavStack`] || []
+    const nextIndex = this.state[`${type}NavIndex`] - 1
+    const path = stack[nextIndex]
+    if (!path) return false
+    this.goToPath(type, path, undefined, { fromHistory: true, navIndex: nextIndex })
+    return true
+  }
+
+  navForward = (type) => {
+    if (!this.canNavForward(type)) return false
+    this._lastActiveSftpType = type
+    const stack = this.state[`${type}NavStack`] || []
+    const nextIndex = this.state[`${type}NavIndex`] + 1
+    const path = stack[nextIndex]
+    if (!path) return false
+    this.goToPath(type, path, undefined, { fromHistory: true, navIndex: nextIndex })
+    return true
   }
 
   initFtpData = async () => {
@@ -236,11 +436,15 @@ export default class Sftp extends Component {
         [`${k}Path`]: '',
         [`${k}PathTemp`]: '',
         [`${k}PathHistory`]: [],
+        // 前进/后退栈（鼠标侧键 / 地址栏箭头）
+        [`${k}NavStack`]: [],
+        [`${k}NavIndex`]: -1,
         [`${k}GidTree`]: new Map(),
         [`${k}UidTree`]: new Map(),
         [`${k}Keyword`]: '',
         [`${k}ViewMode`]: readStored(viewModeKey(k), 'tree'),
-        [`${k}TreeDepth`]: Math.min(5, Math.max(1, Number(readStored(treeDepthKey(k), '1')) || 1)),
+        // Default prefetch 2 levels into cache (no auto-expand) so first clicks are instant
+        [`${k}TreeDepth`]: Math.min(5, Math.max(1, Number(readStored(treeDepthKey(k), '2')) || 2)),
         [`${k}TreeCache`]: {},
         [`${k}Expanded`]: {},
         [`${k}TreeLoading`]: {},
@@ -264,11 +468,12 @@ export default class Sftp extends Component {
       listHash: this._hashList(list),
       type,
       sortDirection,
-      sortProp
+      sortProp,
+      metaTick: this.state.metaTick || 0
     })
 
     // Check if we have a cached result and if args haven't changed
-    if (this._lastSortArgs && isEqual(this._lastSortArgs, [list, type, sortDirection, sortProp])) {
+    if (this._lastSortArgs && isEqual(this._lastSortArgs, [list, type, sortDirection, sortProp, this.state.metaTick])) {
       const cached = this._sortCache.get(cacheKey)
       if (cached) {
         return cached
@@ -281,12 +486,23 @@ export default class Sftp extends Component {
     }
 
     const isDesc = sortDirection === 'desc'
+    const tab = this.props.tab
 
     const result = list.slice().sort((a, b) => {
       // Handle items with no id first
       if (!a.id && b.id) return -1
       if (a.id && !b.id) return 1
       if (!a.id && !b.id) return 0
+
+      // 颜色列：置顶 → 权重 → 色相（兼容旧 metaPinColor）
+      if (sortProp === 'color' || sortProp === 'metaPinColor') {
+        const ma = getFileMeta(fileToMetaKey(a, tab))
+        const mb = getFileMeta(fileToMetaKey(b, tab))
+        const cmp = comparePinThenColor(
+          ma, mb, a.name, b.name, !!a.isDirectory, !!b.isDirectory
+        )
+        return isDesc ? -cmp : cmp
+      }
 
       // Sort directories before files
       if (a.isDirectory !== b.isDirectory) {
@@ -312,7 +528,7 @@ export default class Sftp extends Component {
     })
 
     // Cache the result
-    this._lastSortArgs = [list, type, sortDirection, sortProp]
+    this._lastSortArgs = [list, type, sortDirection, sortProp, this.state.metaTick]
     this._sortCache.set(cacheKey, result)
 
     // Limit cache size to prevent memory leaks
@@ -384,7 +600,7 @@ export default class Sftp extends Component {
     this.setState({
       [n]: path,
       [nt]: path
-    }, () => this[`${type}List`]())
+    }, () => this[`${type}List`](undefined, undefined, undefined, { useCache: true }))
   }
 
   updateCwd = (cwd = this.props.cwd) => {
@@ -406,7 +622,7 @@ export default class Sftp extends Component {
     this.setState({
       [n]: cwd,
       [nt]: cwd
-    }, () => this[`${type}List`]())
+    }, () => this[`${type}List`](undefined, undefined, undefined, { useCache: true }))
   }
 
   getPwd = async (username) => {
@@ -914,7 +1130,174 @@ export default class Sftp extends Component {
         return true
       })
     }
-    return arr
+    const metaFilter = this.state[`${type}MetaFilter`] || {}
+    return applyMetaFilterToList(arr, metaFilter, this.props.tab)
+  }
+
+  bumpMetaTick = () => {
+    this.setState(s => ({ metaTick: (s.metaTick || 0) + 1 }))
+  }
+
+  openMetaEditor = (file, focus = 'all') => {
+    this.setState({
+      metaEditor: { file },
+      metaEditorFocus: focus || 'all'
+    })
+  }
+
+  closeMetaEditor = () => {
+    this.setState({ metaEditor: null, metaEditorFocus: 'all' })
+  }
+
+  openPathIconPicker = (metaKey) => {
+    if (!metaKey) return
+    this.setState({ pathIconPicker: { metaKey } })
+  }
+
+  closePathIconPicker = () => {
+    this.setState({ pathIconPicker: null })
+  }
+
+  onMetaFilterChange = (type, filter) => {
+    this.setState({ [`${type}MetaFilter`]: filter || {} })
+  }
+
+  onPickSmartFolder = (type, sf) => {
+    // 智能文件夹规则与现有筛选 AND 合并（不整表覆盖）
+    const prev = this.state[`${type}MetaFilter`] || {}
+    this.setState({
+      [`${type}MetaFilter`]: {
+        ...prev,
+        ...(sf?.rule || {})
+      }
+    })
+  }
+
+  onMetaBatch = (type, patch) => {
+    const files = this.getSelectedFiles()
+      .map(id => this.getFileItemById?.(id) || this.getFileList(type).find(f => f.id === id))
+      .filter(Boolean)
+    const keys = files.map(f => fileToMetaKey(f, this.props.tab)).filter(Boolean)
+    if (!keys.length) {
+      message.warning('请先多选文件')
+      return
+    }
+    batchPatchMeta(keys, patch)
+    message.success(`已更新 ${keys.length} 项元数据`)
+    this.bumpMetaTick()
+  }
+
+  closeFilePreview = () => {
+    this.setState({ filePreview: null })
+  }
+
+  previewFile = async (file) => {
+    if (!warnIfCannotPreview(file)) return
+    const cap = resolvePreviewCapability(file)
+    const kind = cap.kind || 'text'
+    this.setState({
+      filePreview: {
+        file,
+        kind,
+        loading: kind !== 'office-unsupported',
+        content: kind === 'office-unsupported' ? (cap.reason || '') : '',
+        error: ''
+      }
+    })
+    if (kind === 'office-unsupported') return
+    try {
+      const type = file.type || typeMap.local
+      const full = file.fullPath || (
+        type === typeMap.local
+          ? osResolve(normalizeWinLocalPath(file.path) || file.path, file.name)
+          : resolve(file.path, file.name)
+      )
+      let content = ''
+      if (kind === 'image' || kind === 'audio' || kind === 'video') {
+        const b64 = type === typeMap.remote
+          ? await this.sftp.readFileAsBase64(full)
+          : await window.fs.readFileAsBase64(full)
+        const mime = kind === 'image'
+          ? imageMimeOf(file.name)
+          : kind === 'audio'
+            ? audioMimeOf(file.name)
+            : videoMimeOf(file.name)
+        content = String(b64).startsWith('data:')
+          ? b64
+          : `data:${mime};base64,${b64}`
+      } else if (kind === 'csv') {
+        const text = type === typeMap.remote
+          ? await this.sftp.readFile(full)
+          : await window.fs.readFile(full)
+        content = typeof text === 'string' ? text : String(text ?? '')
+      } else if (OFFICE_LIGHT_KINDS.has(kind)) {
+        const b64 = type === typeMap.remote
+          ? await this.sftp.readFileAsBase64(full)
+          : await window.fs.readFileAsBase64(full)
+        content = base64ToArrayBuffer(b64)
+      } else {
+        const text = type === typeMap.remote
+          ? await this.sftp.readFile(full)
+          : await window.fs.readFile(full)
+        content = typeof text === 'string' ? text : String(text ?? '')
+      }
+      this.setState({
+        filePreview: {
+          file,
+          kind,
+          loading: false,
+          content,
+          error: ''
+        }
+      })
+    } catch (err) {
+      this.setState({
+        filePreview: {
+          file,
+          kind,
+          loading: false,
+          content: '',
+          error: err?.message || String(err) || '读取失败'
+        }
+      })
+    }
+  }
+
+  onAltGotoFile = async (file, type) => {
+    if (!file) return
+    this.setState({
+      selectedFiles: new Set([file.id]),
+      selectedType: type || file.type,
+      lastClickedFile: file
+    })
+    const inst = filesRef.get('file-' + file.id)
+    const isDir = !!(file.isDirectory || (
+      (file.isSymbol || file.isSymbolicLink) && file.type === typeMap.remote
+    ))
+    if (isDir) {
+      if (inst?.enterDirectory) {
+        return inst.enterDirectory()
+      }
+      if (inst?.transferOrEnterDirectory) {
+        return inst.transferOrEnterDirectory()
+      }
+      return
+    }
+    return this.previewFile(file)
+  }
+
+  jumpPinnedMeta = (type, item) => {
+    if (!item?.path) return
+    const parts = String(item.path).replace(/\\/g, '/').split('/')
+    const isDirHint = !item.path.includes('.') || item.path.endsWith('/')
+    // jump to parent dir of file, or the folder itself
+    let dir = item.path
+    if (!isDirHint && parts.length > 1) {
+      dir = parts.slice(0, -1).join('/') || '/'
+    }
+    if (typeof this.goToPath === 'function') {
+      this.goToPath(type, dir)
+    }
   }
 
   sortFileList = (list, type) => {
@@ -965,7 +1348,110 @@ export default class Sftp extends Component {
     }, () => this.ensureTreePrefetch(type))
   }
 
+  dirCacheKey = (type, dirPath) => `${type}:${dirPath}`
+
+  markDirCache = (type, dirPath) => {
+    if (!dirPath) return
+    if (!this._dirListMeta) this._dirListMeta = {}
+    this._dirListMeta[this.dirCacheKey(type, dirPath)] = { at: Date.now() }
+    const keys = Object.keys(this._dirListMeta)
+    if (keys.length > 200) {
+      keys.slice(0, keys.length - 120).forEach(k => {
+        delete this._dirListMeta[k]
+      })
+    }
+  }
+
+  invalidateDirCache = (type, dirPath) => {
+    if (!this._dirListMeta) return
+    if (dirPath) {
+      delete this._dirListMeta[this.dirCacheKey(type, dirPath)]
+      return
+    }
+    const prefix = `${type}:`
+    Object.keys(this._dirListMeta).forEach(k => {
+      if (k.startsWith(prefix)) delete this._dirListMeta[k]
+    })
+  }
+
+  /**
+   * Return cached dir listing if present.
+   * fresh=true only when within TTL; otherwise list may still be returned as stale.
+   */
+  getDirCacheEntry = (type, dirPath) => {
+    if (!dirPath) return null
+    const list = this.state[`${type}TreeCache`]?.[dirPath]
+    if (!list) return null
+    const meta = this._dirListMeta?.[this.dirCacheKey(type, dirPath)]
+    const at = meta?.at || 0
+    const fresh = at > 0 && (Date.now() - at) <= DIR_LIST_CACHE_TTL
+    return { list, fresh, at }
+  }
+
+  applyCachedDirList = (type, dirPath, list, oldPath) => {
+    const update = {
+      [type]: list,
+      [`${type}FileTree`]: this.buildTree(list, type),
+      [`${type}Loading`]: false,
+      inited: true
+    }
+    if (type === typeMap.remote) {
+      update.remoteLoading = false
+      update.loadingSftp = false
+    } else {
+      update.localLoading = false
+    }
+    if (oldPath) {
+      update[`${type}PathHistory`] = uniq([
+        oldPath,
+        ...(this.state[`${type}PathHistory`] || [])
+      ]).slice(0, maxSftpHistory)
+    }
+    this.setState(update)
+  }
+
+  softRevalidateDir = async (type, dirPath) => {
+    if (!dirPath) return
+    const key = this.dirCacheKey(type, dirPath)
+    if (!this._revalidating) this._revalidating = {}
+    if (this._revalidating[key]) return
+    this._revalidating[key] = true
+    try {
+      if (type === typeMap.remote && (this._sessionDead || !this.sftp)) {
+        return
+      }
+      const files = await this.listDirFiles(type, dirPath)
+      this.markDirCache(type, dirPath)
+      this.setState(prev => {
+        const next = {
+          [`${type}TreeCache`]: {
+            ...prev[`${type}TreeCache`],
+            [dirPath]: files
+          }
+        }
+        // Only swap visible list if user is still on this path
+        if (prev[`${type}Path`] === dirPath) {
+          next[type] = files
+          next[`${type}FileTree`] = this.buildTree(files, type)
+        }
+        return next
+      }, () => {
+        if (this.state[`${type}ViewMode`] === 'tree' &&
+          this.state[`${type}Path`] === dirPath) {
+          this.ensureTreePrefetch(type)
+        }
+      })
+    } catch (e) {
+      console.debug('softRevalidateDir', e?.message || e)
+    } finally {
+      if (this._revalidating) {
+        this._revalidating[key] = false
+      }
+    }
+  }
+
   rememberTreePath = (type, dirPath, files) => {
+    this.markDirCache(type, dirPath)
     this.setState(prev => ({
       [`${type}TreeCache`]: {
         ...prev[`${type}TreeCache`],
@@ -1322,6 +1808,7 @@ export default class Sftp extends Component {
   }
 
   storeTreeFiles = (type, dirPath, files, extra = {}) => {
+    this.markDirCache(type, dirPath)
     this.setState(prev => {
       const cacheProp = `${type}TreeCache`
       const nextCache = {
@@ -1382,6 +1869,8 @@ export default class Sftp extends Component {
     const cached = this.state[`${type}TreeCache`]?.[dirPath]
     if (cached) {
       this.setState({ [expandedProp]: expanded })
+      // Warm one more level under this branch so the next click stays snappy
+      this.prefetchTree(type, cached, 2)
       return
     }
     this.setState({
@@ -1397,6 +1886,7 @@ export default class Sftp extends Component {
         [expandedProp]: { [key]: true, [dirPath]: true },
         [`${type}TreeLoading`]: { [dirPath]: false, [key]: false }
       })
+      this.prefetchTree(type, files, 2)
     } catch (e) {
       console.debug(e)
       this.setState({
@@ -1420,6 +1910,7 @@ export default class Sftp extends Component {
     if (!dirPath) {
       return
     }
+    this.invalidateDirCache(type, dirPath)
     this.setState({
       [`${type}Loading`]: true
     })
@@ -1489,7 +1980,7 @@ export default class Sftp extends Component {
     }
     const files = this.state[type] || []
     this.storeTreeFiles(type, dirPath, files)
-    const depth = Number(this.state[`${type}TreeDepth`]) || 1
+    const depth = Number(this.state[`${type}TreeDepth`]) || 2
     if (depth <= 1 || !files.length) {
       return
     }
@@ -1501,6 +1992,7 @@ export default class Sftp extends Component {
       ...this._treePrefetchKey,
       [type]: key
     }
+    // Cache only — do not auto-expand whole tree
     this.prefetchTree(type, files, depth)
   }
 
@@ -1512,28 +2004,29 @@ export default class Sftp extends Component {
       return acc
     }
     const bag = acc || {
-      cache: {},
-      expanded: {}
+      cache: {}
     }
     const dirs = files
       .filter(f => f.isDirectory && !f.isParent && f.name !== '..')
-      .slice(0, 24)
-    const batchSize = 6
+      .slice(0, 32)
+    const batchSize = 8
     for (let i = 0; i < dirs.length; i += batchSize) {
+      if (type !== typeMap.local && (this._sessionDead || !this.sftp)) {
+        break
+      }
       const batch = dirs.slice(i, i + batchSize)
       const childrenList = await Promise.all(batch.map(async d => {
-        const dirPath = this.joinFsPath(type, d.path, d.name)
-        let children = this.state[`${type}TreeCache`]?.[dirPath] || bag.cache[dirPath]
+        const childPath = this.joinFsPath(type, d.path, d.name)
+        let children = this.state[`${type}TreeCache`]?.[childPath] || bag.cache[childPath]
         if (!children) {
           try {
-            children = await this.listDirFiles(type, dirPath)
+            children = await this.listDirFiles(type, childPath)
           } catch (e) {
             console.debug(e)
             return null
           }
         }
-        bag.cache[dirPath] = children
-        bag.expanded[dirPath] = true
+        bag.cache[childPath] = children
         return children
       }))
       for (const children of childrenList) {
@@ -1543,14 +2036,11 @@ export default class Sftp extends Component {
       }
     }
     if (!acc) {
+      Object.keys(bag.cache).forEach(p => this.markDirCache(type, p))
       this.setState(prev => ({
         [`${type}TreeCache`]: {
           ...prev[`${type}TreeCache`],
           ...bag.cache
-        },
-        [`${type}Expanded`]: {
-          ...prev[`${type}Expanded`],
-          ...bag.expanded
         }
       }))
     }
@@ -1560,7 +2050,8 @@ export default class Sftp extends Component {
   remoteList = async (
     returnList = false,
     remotePathReal,
-    oldPath
+    oldPath,
+    opts = {}
   ) => {
     if (!this.shouldRenderRemote()) {
       if (!returnList) {
@@ -1581,6 +2072,22 @@ export default class Sftp extends Component {
     const noPathInit = remotePathReal || this.state.remotePath
     if (noPathInit) {
       remotePath = noPathInit
+    }
+    const force = !!opts.force
+    const useCache = !!opts.useCache && !force
+    // Jump: show cached listing immediately (even if stale), no spinner.
+    if (!returnList && useCache && remotePath && this.sftp) {
+      const cached = this.getDirCacheEntry(typeMap.remote, remotePath)
+      if (cached?.list) {
+        this.applyCachedDirList(typeMap.remote, remotePath, cached.list, oldPath)
+        if (!cached.fresh) {
+          this.softRevalidateDir(typeMap.remote, remotePath)
+        }
+        return
+      }
+    }
+    if (force && remotePath) {
+      this.invalidateDirCache(typeMap.remote, remotePath)
     }
     if (!returnList) {
       this.setState({
@@ -1733,6 +2240,7 @@ export default class Sftp extends Component {
       if (!noPathInit) {
         update.remotePath = remotePath
         update.remotePathTemp = remotePath
+        Object.assign(update, this.seedNavIfEmpty(typeMap.remote, remotePath))
       }
       if (returnList) {
         // Caller needs a one-shot list; still skip heavy polish for speed.
@@ -1751,6 +2259,7 @@ export default class Sftp extends Component {
       this._attachingPort = null
       this._openingSftp = false
       this._attachInFlight = false
+      this.markDirCache(typeMap.remote, remotePath)
       this.setState(update, () => {
         this.rememberTreePath(typeMap.remote, remotePath, remote)
         this.props.editTab(tab.id, {
@@ -1840,8 +2349,27 @@ export default class Sftp extends Component {
     window.pre.homeOrTmp
   }
 
-  localList = async (returnList = false, localPathReal, oldPath) => {
+  localList = async (returnList = false, localPathReal, oldPath, opts = {}) => {
     if (!window.fs) return
+    const force = !!opts.force
+    const useCache = !!opts.useCache && !force
+    const noPathInitEarly = localPathReal || this.state.localPath
+    const earlyPath = noPathInitEarly
+      ? normalizeWinLocalPath(noPathInitEarly)
+      : ''
+    if (!returnList && useCache && earlyPath) {
+      const cached = this.getDirCacheEntry(typeMap.local, earlyPath)
+      if (cached?.list) {
+        this.applyCachedDirList(typeMap.local, earlyPath, cached.list, oldPath)
+        if (!cached.fresh) {
+          this.softRevalidateDir(typeMap.local, earlyPath)
+        }
+        return
+      }
+    }
+    if (force && earlyPath) {
+      this.invalidateDirCache(typeMap.local, earlyPath)
+    }
     if (!returnList) {
       this.setState({
         localLoading: true
@@ -1865,6 +2393,7 @@ export default class Sftp extends Component {
       if (!noPathInit || localPath !== noPathInit) {
         update.localPath = localPath
         update.localPathTemp = localPath
+        Object.assign(update, this.seedNavIfEmpty(typeMap.local, localPath))
       }
       if (returnList) {
         return local
@@ -1877,10 +2406,9 @@ export default class Sftp extends Component {
           ...this.state.localPathHistory
         ]).slice(0, maxSftpHistory)
       }
+      this.markDirCache(typeMap.local, localPath)
       this.setState(update, () => {
-        if (this.state[`${typeMap.local}ViewMode`] === 'tree') {
-          this.rememberTreePath(typeMap.local, this.state.localPath, local)
-        }
+        this.rememberTreePath(typeMap.local, this.state.localPath || localPath, local)
       })
     } catch (e) {
       const update = {
@@ -1908,21 +2436,22 @@ export default class Sftp extends Component {
     })
   }
 
-  goToPath = (type, np, oldPath) => {
+  goToPath = (type, np, oldPath, opts = {}) => {
     const next = type === typeMap.local
       ? (normalizeWinLocalPath(np) || np)
       : np
     clearTimeout(this.timer4)
     this.inputFocus = false
+    this._lastActiveSftpType = type
     this.setState({
       [`${type}Path`]: next,
       [`${type}PathTemp`]: next,
-      [`${type}InputFocus`]: false
-    }, () => this[`${type}List`](undefined, undefined, oldPath))
+      [`${type}InputFocus`]: false,
+      ...this.buildNavStateUpdate(type, next, opts)
+    }, () => this[`${type}List`](undefined, undefined, oldPath, { useCache: true }))
   }
 
   onClickHistory = (type, path) => {
-    const n = `${type}Path`
     const oldPath = this.state[type + 'Path']
     clearTimeout(this.timer4)
     this.inputFocus = false
@@ -1940,6 +2469,8 @@ export default class Sftp extends Component {
     this._deadPort = null
     this._deadErrorLogged = false
     this._sessionPortReloadTried = false
+    this.invalidateDirCache(typeMap.remote)
+    this._treePrefetchKey = { ...this._treePrefetchKey, [typeMap.remote]: '' }
     if (this.sftp) {
       this.sftp.destroy()
       this.sftp = null
@@ -1947,7 +2478,8 @@ export default class Sftp extends Component {
     this.setState({
       remoteLoading: true,
       remote: [],
-      remoteFileTree: new Map()
+      remoteFileTree: new Map(),
+      remoteTreeCache: {}
     }, () => {
       this.initRemoteAll()
     })
@@ -2027,12 +2559,34 @@ export default class Sftp extends Component {
         message: 'path not valid'
       })
     }
+    // Same path + Go/Reload icon ⇒ force refresh; otherwise jump with cache.
+    const force = this.sameNavPath(type, np, oldPath)
+    if (force) {
+      this.setState({
+        [n]: np,
+        [nt]: np,
+        [`${type}Keyword`]: '',
+        [`${type}InputFocus`]: false
+      }, () => this[`${type}List`](
+        undefined,
+        undefined,
+        oldPath,
+        { force: true }
+      ))
+      return
+    }
     this.setState({
       [n]: np,
       [nt]: np,
       [`${type}Keyword`]: '',
-      [`${type}InputFocus`]: false
-    }, () => this[`${type}List`](undefined, undefined, oldPath))
+      [`${type}InputFocus`]: false,
+      ...this.buildNavStateUpdate(type, np)
+    }, () => this[`${type}List`](
+      undefined,
+      undefined,
+      oldPath,
+      { useCache: true }
+    ))
   }
 
   goParent = (type) => {
@@ -2046,14 +2600,7 @@ export default class Sftp extends Component {
     }
     const op = this.state[n]
     if (np !== p) {
-      this.setState({
-        [n]: np,
-        [n + 'Temp']: np
-      }, () => this[`${type}List`](
-        undefined,
-        undefined,
-        op
-      ))
+      this.goToPath(type, np, op)
     }
   }
 
@@ -2082,8 +2629,14 @@ export default class Sftp extends Component {
         'refreshTreeNode',
         'refreshFolder',
         'listDirFiles',
-        'goToPath'
+        'goToPath',
+        'openMetaEditor',
+        'bumpMetaTick',
+        'previewFile',
+        'openPathIconPicker'
       ]),
+      onMetaChange: this.bumpMetaTick,
+      onMetaBatch: (patch) => this.onMetaBatch(file.type || type, patch),
       ...pick(this.state, [
         'id',
         'localPath',
@@ -2102,7 +2655,8 @@ export default class Sftp extends Component {
         'localGidTree',
         'remoteUidTree',
         'localUidTree',
-        'remoteGidTree'
+        'remoteGidTree',
+        'metaTick'
       ])
     }
   }
@@ -2310,6 +2864,7 @@ export default class Sftp extends Component {
   renderViewModeBar (type) {
     const viewMode = this.state[`${type}ViewMode`]
     const followOn = !!this.props.sftpPathFollowSsh
+    const treeDepth = Number(this.state[`${type}TreeDepth`]) || 2
     return (
       <div className='sftp-view-bar'>
         <span
@@ -2326,6 +2881,27 @@ export default class Sftp extends Component {
           <ApartmentOutlined />
           <span>树形</span>
         </span>
+        {
+          viewMode === 'tree'
+            ? (
+              <Select
+                size='small'
+                className='sftp-tree-depth'
+                value={treeDepth}
+                popupMatchSelectWidth={false}
+                title='预热层数：后台缓存子目录，展开时不用再等加载'
+                options={[
+                  { value: 1, label: '预热关' },
+                  { value: 2, label: '预热2层' },
+                  { value: 3, label: '预热3层' },
+                  { value: 4, label: '预热4层' }
+                ]}
+                onChange={v => this.setTreeDepth(type, v)}
+                onClick={e => e.stopPropagation()}
+              />
+              )
+            : null
+        }
         {
           this.props.toggleSftpPathFollow
             ? (
@@ -2398,6 +2974,7 @@ export default class Sftp extends Component {
           'directions',
           'renderEmptyFile',
           'getFileProps',
+          'getSelectedFiles',
           'defaultDirection',
           'modifier',
           'sort'
@@ -2417,6 +2994,10 @@ export default class Sftp extends Component {
       host,
       type,
       handleUploadFromBrowser: this.handleUploadFromBrowser,
+      navBack: () => this.navBack(type),
+      navForward: () => this.navForward(type),
+      canNavBack: this.canNavBack(type),
+      canNavForward: this.canNavForward(type),
       ...pick(
         this,
         [
@@ -2452,6 +3033,7 @@ export default class Sftp extends Component {
         })}
         style={style}
         key={type}
+        onMouseEnter={() => { this._lastActiveSftpType = type }}
         {...style}
       >
         <Spin spinning={loading} delay={200}>
@@ -2463,15 +3045,50 @@ export default class Sftp extends Component {
             <AddressBar
               {...addrProps}
             />
+            <MetaFilterBar
+              filter={this.state[`${type}MetaFilter`] || {}}
+              onChange={(f) => this.onMetaFilterChange(type, f)}
+              onClear={() => this.onMetaFilterChange(type, {})}
+              onPickSmart={(sf) => this.onPickSmartFolder(type, sf)}
+            />
+            <MetaPinRail
+              items={listPinnedMetas(
+                type === 'remote' ? (this.props.tab?.host || '') : 'local',
+                type
+              )}
+              onJump={(it) => this.jumpPinnedMeta(type, it)}
+            />
             <div
               className={`file-list ${type} relative`}
             >
               {
                 viewMode === 'tree'
                   ? <FileTreeTable {...listProps} />
-                  : <ListTable {...listProps} />
+                  : (
+                    <ListTable
+                      {...listProps}
+                      onAltGotoFile={this.onAltGotoFile}
+                    />
+                    )
               }
             </div>
+            <MetaEditorModal
+              open={!!this.state.metaEditor?.file && this.state.metaEditor.file.type === type}
+              file={this.state.metaEditor?.file}
+              tab={this.props.tab}
+              focus={this.state.metaEditorFocus || 'all'}
+              onClose={this.closeMetaEditor}
+              onSaved={this.bumpMetaTick}
+            />
+            <FilePreviewModal
+              open={!!this.state.filePreview?.file && this.state.filePreview.file.type === type}
+              file={this.state.filePreview?.file}
+              kind={this.state.filePreview?.kind || 'text'}
+              content={this.state.filePreview?.content}
+              loading={!!this.state.filePreview?.loading}
+              error={this.state.filePreview?.error || ''}
+              onClose={this.closeFilePreview}
+            />
           </div>
         </Spin>
       </div>
@@ -2707,6 +3324,14 @@ export default class Sftp extends Component {
             this.renderSections()
           }
         </div>
+        <PathIconPickModal
+          open={!!this.state.pathIconPicker?.metaKey}
+          metaKey={this.state.pathIconPicker?.metaKey || ''}
+          onClose={() => {
+            this.closePathIconPicker()
+            this.bumpMetaTick()
+          }}
+        />
       </div>
     )
   }

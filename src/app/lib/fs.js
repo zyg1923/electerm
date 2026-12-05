@@ -144,16 +144,30 @@ const rmrf = (localFolderPath) => {
   return fss.rm(localFolderPath, { recursive: true, force: true })
 }
 
+/** Active local copies — can be aborted so Windows file locks are released */
+const activeCopies = new Map()
+
 /**
- * Recursive copy helper for Node.js < 16.7.0 (where fs.cp doesn't exist)
+ * Abortable recursive copy. Native fs.cp cannot be cancelled and will keep
+ * destination files locked until the whole tree finishes.
  */
-async function cpRecursive (src, dest) {
+async function cpRecursive (src, dest, state) {
+  if (state?.aborted) {
+    const err = new Error('copy aborted')
+    err.code = 'ABORT_ERR'
+    throw err
+  }
   const stat = await fss.stat(src)
   if (stat.isDirectory()) {
     await fss.mkdir(dest, { recursive: true })
     const entries = await fss.readdir(src)
     for (const entry of entries) {
-      await cpRecursive(path.join(src, entry), path.join(dest, entry))
+      if (state?.aborted) {
+        const err = new Error('copy aborted')
+        err.code = 'ABORT_ERR'
+        throw err
+      }
+      await cpRecursive(path.join(src, entry), path.join(dest, entry), state)
     }
   } else {
     await fss.copyFile(src, dest)
@@ -164,12 +178,34 @@ async function cpRecursive (src, dest) {
  * cp from to
  * @param {string} from absolute source path
  * @param {string} to absolute destination path
+ * @param {string} [copyId] optional id so abortCp(copyId) can stop and release locks
  */
-const cp = async (from, to) => {
-  if (typeof fss.cp === 'function') {
-    return fss.cp(from, to, { recursive: true, force: true })
+const cp = async (from, to, copyId) => {
+  const state = { aborted: false }
+  if (copyId) {
+    activeCopies.set(String(copyId), state)
   }
-  return cpRecursive(from, to)
+  try {
+    // Always use abortable walk — native fs.cp holds locks and cannot cancel
+    await cpRecursive(from, to, state)
+    return true
+  } finally {
+    if (copyId) {
+      activeCopies.delete(String(copyId))
+    }
+  }
+}
+
+/**
+ * Abort an in-flight local cp started with copyId. Releases file locks ASAP
+ * (after the current file finishes copyFile).
+ */
+const abortCp = async (copyId) => {
+  const state = activeCopies.get(String(copyId || ''))
+  if (state) {
+    state.aborted = true
+  }
+  return true
 }
 
 /**
@@ -380,6 +416,7 @@ const fsExport = Object.assign(
     rmrf,
     touch,
     cp,
+    abortCp,
     mv,
     openFile,
     zipFolder,

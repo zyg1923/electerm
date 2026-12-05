@@ -110,16 +110,22 @@
     background var(--primary)
 .sftp-section
   flex 1
+  min-height 0
+  min-width 0
   overflow hidden
+  display flex
+  flex-direction column
 .sftp-title-wrap
   position relative
   user-select none
+  flex-shrink 0
 .sftp-panel-title
   display flex
   align-items center
   justify-content space-between
   gap 8px
   user-select none
+  flex-shrink 0
 .sftp-panel-title-text
   min-width 0
   flex 1
@@ -147,6 +153,7 @@
   border-bottom 1px solid var(--border)
   background var(--main)
   user-select none
+  flex-shrink 0
 .sftp-view-btn
   cursor pointer
   font-size 16px
@@ -180,13 +187,14 @@
   &:hover
     .sftp-file-prop
     .sftp-tree-row
-      background-color var(--primary)
-      color var(--primary-contrast)
+      // 悬浮行提亮，避免实心 primary 过深（unquote 避免 stylus 解析 in）
+      background-color unquote('color-mix(in srgb, var(--primary) 28%, var(--main) 72%)')
+      color var(--text-light)
   &.selected
     .sftp-file-prop
     .sftp-tree-row
-      background-color var(--primary)
-      color var(--primary-contrast)
+      background-color unquote('color-mix(in srgb, var(--primary) 42%, var(--main) 58%)')
+      color var(--text-light)
   &.sftp-tree-item
     margin-bottom 2px
 .sftp-history
@@ -247,8 +255,104 @@
 .file-props-div
   display flex
   width 100%
+  align-items stretch
+  box-sizing border-box
 .file-props
   margin-left 70px
+
+// 文件列表：固定可视高度内横+竖滚动（粗滑轮）
+.sftp-table-scroll
+  overflow auto
+  width 100%
+  height 100%
+  min-height 0
+  flex 1 1 auto
+  outline none
+  box-sizing border-box
+  scrollbar-width auto
+  scrollbar-color var(--primary) rgba(0, 0, 0, 0.4)
+  &.is-hdragging
+    cursor grabbing
+    user-select none
+  &::-webkit-scrollbar
+    -webkit-appearance none !important
+    width 16px !important
+    height 16px !important
+    background rgba(0, 0, 0, 0.22) !important
+  &::-webkit-scrollbar-track
+    background rgba(0, 0, 0, 0.38) !important
+    border-radius 8px
+    margin 1px
+  &::-webkit-scrollbar-thumb
+    background-color var(--primary) !important
+    border-radius 8px
+    border 2px solid rgba(0, 0, 0, 0.28)
+    min-height 32px
+    min-width 32px
+    &:hover
+      filter brightness(1.12)
+  &::-webkit-scrollbar-corner
+    background rgba(0, 0, 0, 0.38) !important
+  &::-webkit-scrollbar-button
+    display none !important
+    width 0
+    height 0
+
+.sftp-table-hscroll
+  overflow-x auto
+  overflow-y hidden
+  width 100%
+
+.sftp-table-inner
+  width 100%
+  min-width 100%
+  box-sizing border-box
+
+.sftp-table-scroll
+  .sftp-file-table-header
+    position sticky
+    top 0
+    z-index 6
+    background var(--main)
+    box-shadow 0 1px 0 rgba(127, 127, 127, 0.18)
+
+.sftp-header-row
+  display flex
+  align-items stretch
+  width 100%
+  box-sizing border-box
+
+.sftp-header-col
+  position relative
+  flex-shrink 0
+  box-sizing border-box
+  &.is-grow
+    flex-shrink 1
+    overflow hidden
+
+.sftp-col-resizer
+  position absolute
+  top 0
+  right 0
+  width 5px
+  height 100%
+  cursor col-resize
+  z-index 4
+  &:hover
+    background rgba(22, 119, 255, 0.35)
+
+.sftp-file-prop.shi-color
+  display flex
+  align-items center
+  justify-content flex-start
+  .sftp-meta-color-cell
+    display inline-flex
+    align-items center
+    gap 4px
+  .sftp-meta-color-dot
+    flex-shrink 0
+    width 10px
+    height 10px
 
 .sftp-sort-btn
   &.active
@@ -276,6 +380,7 @@
   right 0
   height 32px
   z-index 3
+  pointer-events none
 
 .sftp-header-item
   height 28px
@@ -286,15 +391,18 @@
   white-space nowrap
   text-overflow ellipsis
   user-select none
+  width 100%
+  box-sizing border-box
 
 .sftp-file-table-header
   height 30px
   user-select none
+  width 100%
 .sftp-table
   z-index 2
-  &:hover
-    ::-webkit-scrollbar
-      width 12px
+  width 100%
+  min-width 0
+  min-height 0
 .sftp-item
   &.sftp-dragover
     .sftp-file-prop
@@ -320,13 +428,44 @@
 .symbolic-link-icon
   margin-right 2px
 
-//sftp
+//sftp：面板纵向铺满；.file-list 绝对填充剩余区，保证滚动容器有边界
+.sftp-section
+  > .ant-spin-nested-loading
+    flex 1
+    min-height 0
+    min-width 0
+    height 100%
+    display flex
+    flex-direction column
+  .ant-spin-container
+    flex 1
+    min-height 0
+    min-width 0
+    height 100%
+    display flex
+    flex-direction column
+
 .sftp-panel
   background var(--main)
+  display flex
+  flex-direction column
+  flex 1
+  min-height 0
+  min-width 0
+  height 100%
+  box-sizing border-box
 
 .file-list
-  ::-webkit-scrollbar-thumb
-    background-color var(--primary) !important
+  flex 1 1 auto
+  min-height 0
+  min-width 0
+  overflow hidden
+  .sftp-table-scroll
+    &::-webkit-scrollbar
+      width 16px !important
+      height 16px !important
+    &::-webkit-scrollbar-thumb
+      background-color var(--primary) !important
 
 .pager-wrap
   z-index 4
@@ -412,10 +551,6 @@
     line-height 1
     color var(--primary)
     text-shadow 0 0 2px var(--main)
-.sftp-file-hover-tip
-  font-size 12px
-  line-height 1.7
-  white-space nowrap
 .sftp-tree-row
   display flex
   align-items center
@@ -444,6 +579,24 @@
   padding-right 22px
 .sftp-table-content
   outline none
+.sftp-tree
+  .sftp-table-content
+  .sftp-tree-content
+    overflow auto
+    height 100%
+    min-height 0
+    box-sizing border-box
+    scrollbar-width auto
+    scrollbar-color var(--primary) rgba(0, 0, 0, 0.4)
+    &::-webkit-scrollbar
+      width 16px !important
+      height 16px !important
+      background rgba(0, 0, 0, 0.22) !important
+    &::-webkit-scrollbar-thumb
+      background-color var(--primary) !important
+      border-radius 8px
+      border 2px solid rgba(0, 0, 0, 0.28)
+
 .sftp-tree-content
   outline none
   .virtual-file
@@ -500,12 +653,78 @@
   opacity 1
 .sftp-item
   position relative
+  width 100%
+  box-sizing border-box
   .file-props-div
     padding-right 22px
+  .file-bg
+    width 100%
 .sftp-symlink-hover-wrap
+.sftp-file-hover-wrap
   display block
   width 100%
   height 100%
+  position relative
+  z-index 4
+
+.sftp-file-hover-tip
+  max-width 420px
+  font-size 12px
+  line-height 1.55
+  white-space normal
+  .sftp-hover-name
+    font-weight 600
+    margin-bottom 2px
+    word-break break-all
+  .sftp-hover-path
+    opacity 0.75
+    margin-bottom 6px
+    word-break break-all
+    font-size 11px
+  .sftp-hover-sep
+    height 1px
+    margin 6px 0
+    background rgba(255, 255, 255, 0.12)
+  .sftp-hover-note
+    white-space pre-wrap
+    word-break break-word
+    max-width 380px
+  .sftp-hover-fields
+    margin-top 8px
+  .sftp-hover-fields-title
+    font-weight 600
+    margin-bottom 4px
+  .sftp-hover-fields-list
+    margin 0
+    padding 0
+    list-style none
+    max-height 160px
+    overflow-y auto
+    overscroll-behavior contain
+    li
+      display flex
+      gap 6px
+      padding 2px 0
+      border-bottom 1px solid rgba(255, 255, 255, 0.08)
+    .sftp-hover-fields-idx
+      flex 0 0 18px
+      opacity 0.55
+      font-variant-numeric tabular-nums
+    .sftp-hover-fields-kv
+      flex 1
+      min-width 0
+      word-break break-all
+.sftp-nav-btn
+  cursor pointer
+  opacity 0.85
+  &:hover
+    color var(--primary)
+    opacity 1
+  &.disabled
+    opacity 0.28
+    cursor not-allowed
+    pointer-events none
+
 .sftp-path-bar
   display flex
   align-items center
@@ -534,7 +753,7 @@
   border-radius 2px
   &:hover
     color var(--primary)
-    background var(--main-lighter)
+    background var(--main)
 .sftp-path-sep
   opacity 0.45
   margin 0 1px
@@ -542,3 +761,4 @@
   display inline-flex
   align-items center
   flex-shrink 0
+

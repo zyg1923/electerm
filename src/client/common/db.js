@@ -12,11 +12,21 @@ import safeParse from './to-simple-obj'
 import { decObj } from './pass-enc'
 
 /**
- * db action, never direct use it
+ * db action, never direct use it.
+ * Always plain-JSON args before contextBridge/IPC — Proxies cannot be cloned.
  * @param  {...any} args
  */
 const dbAction = (...args) => {
-  return window.pre.runGlobalAsync('dbAction', ...args)
+  let plainArgs
+  try {
+    plainArgs = safeParse(args)
+    if (!Array.isArray(plainArgs)) {
+      plainArgs = args.map(a => safeParse(a))
+    }
+  } catch (e) {
+    return Promise.resolve(handleError(e))
+  }
+  return window.pre.runGlobalAsync('dbAction', ...plainArgs)
     .catch(handleError)
 }
 

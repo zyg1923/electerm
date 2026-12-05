@@ -3,11 +3,11 @@
  */
 
 import { createElement, useEffect, useMemo, useRef, useState } from 'react'
-import { Button, Dropdown, Input, Modal as AntModal, Pagination, Progress, Space, Table, Tooltip } from 'antd'
+import { Button, Dropdown, Input, InputNumber, Modal as AntModal, Pagination, Progress, Space, Table, Tooltip } from 'antd'
 import copy from 'json-deep-copy'
 import uid from '../../common/uid'
 import newTerm from '../../common/new-terminal'
-import { refs, refsStatic } from '../common/ref'
+import { refs, refsStatic, refsTransfers } from '../common/ref'
 import message from '../common/message'
 import time from '../../common/time'
 import { formatBytes, formatBytesPair, formatSpeed } from '../../common/byte-format'
@@ -100,7 +100,8 @@ function queueStatus (item) {
   if (item.pausing && item.inited) {
     return '暂停'
   }
-  if (item.inited && item.typeFrom !== item.typeTo) {
+  // Same-side copy/move also counts as running once scheduled
+  if (item.inited) {
     return '进行中'
   }
   return '就绪'
@@ -667,6 +668,110 @@ function showError (item) {
   })
 }
 
+function poolThreadMax () {
+  return Math.max(1, Math.min(256, Number(window.store?.config?.transferConcurrency) || 8))
+}
+
+function currentDesiredThreads (item) {
+  const n = Number(item?.desiredConcurrency) || Number(item?.assignedConcurrency) || Number(item?.concurrency) || 1
+  return Math.max(1, n)
+}
+
+/**
+ * Change per-task thread count. Keeps transferred bytes and requeues so the
+ * remainder still finishes (including when shrinking 8 → 1).
+ */
+function setItemsThreads (items, threadCount) {
+  const max = poolThreadMax()
+  const threads = Math.max(1, Math.min(max, Number(threadCount) || 1))
+  let changed = 0
+  items.forEach((raw) => {
+    const item = resolveLiveTransfer(raw)
+    if (!item?.id) {
+      return
+    }
+    if (item.fromFile?.isDirectory) {
+      message.warning(`「${resolveFromName(item)}」是文件夹，只能单线程`)
+      return
+    }
+    const transferred = Math.max(
+      0,
+      Number(item.transferred) || Number(item.startFrom) || 0
+    )
+    const wasPaused = !!item.pausing
+    const wasRunning = !!item.inited && !item.pausing && !item.error
+    const trid = `tr-${item.transferBatch || ''}-${item.id}`
+    const inst = refsTransfers.get(trid)
+    if (inst) {
+      try {
+        inst.transport?.destroy?.({ silent: true })
+      } catch (e) {}
+      inst.transport = null
+      inst.started = false
+      inst.onCancel = false
+      if (transferred > 0) {
+        inst.startFrom = transferred
+      }
+    }
+    // Requeue with new desiredConcurrency; unfinished bytes resume via startFrom
+    queueUpdateNow(item.id, {
+      desiredConcurrency: threads,
+      assignedConcurrency: undefined,
+      concurrency: threads,
+      inited: false,
+      // Keep paused if user had paused; otherwise restart to finish remainder
+      pausing: wasPaused && !wasRunning,
+      error: '',
+      statusText: '',
+      startFrom: transferred,
+      transferred,
+      resolvePolicy: transferred > 0 ? fileActions.resume : item.resolvePolicy,
+      transferSliceLabel: threads > 1 ? `多线程 × ${threads}` : '单线程',
+      chunked: threads > 1
+    })
+    changed += 1
+  })
+  if (changed) {
+    message.success(
+      threads > 1
+        ? `已设为 ${threads} 线程，未完成部分会继续传完`
+        : '已设为单线程，未完成部分会继续传完'
+    )
+  }
+}
+
+function promptSetThreads (items) {
+  if (!items?.length) {
+    return
+  }
+  const max = poolThreadMax()
+  const first = resolveLiveTransfer(items[0]) || {}
+  let val = Math.min(max, currentDesiredThreads(first))
+  AntModal.confirm({
+    title: items.length > 1 ? `设置线程数（${items.length} 项）` : '设置线程数',
+    content: (
+      <div>
+        <div style={{ marginBottom: 8, opacity: 0.75 }}>
+          全局上限 {max}。默认 1（单线程）；可改为 2–{max} 做多线程。改完后未下完的部分会断点续传，不会丢。
+        </div>
+        <InputNumber
+          min={1}
+          max={max}
+          defaultValue={val}
+          style={{ width: '100%' }}
+          onChange={(v) => { val = v }}
+        />
+      </div>
+    ),
+    okText: '应用',
+    cancelText: '取消',
+    onOk: () => {
+      const n = Math.max(1, Math.min(max, Number(val) || 1))
+      setItemsThreads(items, n)
+    }
+  })
+}
+
 function formatWhen (v) {
   const n = Number(v)
   if (!Number.isFinite(n) || n <= 0) {
@@ -1218,6 +1323,15 @@ export default function TransferCenter (props) {
       openTransferSide(items[0], 'to')
     } else if (key === 'editDest') {
       editTransferDest(items)
+    } else if (key === 'setThreads') {
+      promptSetThreads(items)
+    } else if (key === 'singleThread') {
+      setItemsThreads(items, 1)
+    } else if (String(key).startsWith('setThreads:')) {
+      const n = Number(String(key).slice('setThreads:'.length))
+      if (Number.isFinite(n) && n > 0) {
+        setItemsThreads(items, n)
+      }
     }
   }
 
@@ -1298,6 +1412,34 @@ export default function TransferCenter (props) {
           ? `修改目标路径 (${editable.length})`
           : '修改目标路径…'
       })
+    }
+    const threadable = records.filter(r => !r?.fromFile?.isDirectory)
+    if (threadable.length) {
+      const max = threadMax
+      const cur = many ? null : currentDesiredThreads(item)
+      const quickMax = Math.min(max, 8)
+      const children = []
+      for (let n = 1; n <= quickMax; n++) {
+        children.push({
+          key: `setThreads:${n}`,
+          label: n === 1
+            ? (cur === 1 ? '1（单线程）✓' : '1（单线程）')
+            : (cur === n ? `${n} 线程 ✓` : `${n} 线程`)
+        })
+      }
+      if (max > quickMax) {
+        children.push({ key: 'setThreads', label: `自定义（最高 ${max}）…` })
+      }
+      items.push({
+        key: 'threadMenu',
+        label: many
+          ? `设置线程数 (${threadable.length})`
+          : `设置线程数${cur ? `（当前 ${cur}）` : ''}`,
+        children
+      })
+      if (!many && cur > 1) {
+        items.push({ key: 'singleThread', label: '转为单线程' })
+      }
     }
     if (many || status === '进行中') {
       items.push({ key: 'pause', label: many ? `暂停 (${records.length})` : '暂停' })
@@ -1432,7 +1574,7 @@ export default function TransferCenter (props) {
         进行中 {active.length} · 等待 {waiting.length}
         {' · '}
         线程池 {threadUsed}/{threadMax}，剩余 {threadFree}
-        （按设置「分段并发数」；大文件占掉的线程，外面只能再用剩余的）
+        （全局上限；任务默认单线程，右键可改多线程）
       </div>
       <Space className='pd1b' wrap>
         <Button size='small' disabled={!queueSelected.length} onClick={() => applyQueue('pause', queueSelected)}>暂停</Button>
@@ -1445,6 +1587,13 @@ export default function TransferCenter (props) {
           onClick={() => applyQueue('editDest', queueSelected.filter(canEditTransferPath))}
         >
           修改目标路径
+        </Button>
+        <Button
+          size='small'
+          disabled={!queueSelected.some(r => !r?.fromFile?.isDirectory)}
+          onClick={() => applyQueue('setThreads', queueSelected.filter(r => !r?.fromFile?.isDirectory))}
+        >
+          设置线程数
         </Button>
         <span>{queueSelected.length ? `已选 ${queueSelected.length}` : '勾选后可批量操作'}</span>
       </Space>

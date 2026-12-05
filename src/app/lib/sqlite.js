@@ -97,10 +97,17 @@ function createDb (appPath, defaultUserName, { enc, dec } = {}) {
    * Returns the original string when decryption is not configured or the
    * value was stored without encryption.
    */
+  let decryptFailCount = 0
+
   function decryptData (stored) {
     if (!dec || !stored) return stored
     if (!stored.startsWith(ENC_PREFIX)) return stored
-    return dec(stored.slice(ENC_PREFIX.length))
+    const out = dec(stored.slice(ENC_PREFIX.length))
+    // safeDecrypt returns null on failure; never feed ciphertext to JSON.parse
+    if (out == null) {
+      throw new Error('decrypt failed')
+    }
+    return out
   }
 
   function shouldEncForRow (dbName, id) {
@@ -115,7 +122,12 @@ function createDb (appPath, defaultUserName, { enc, dec } = {}) {
     try {
       raw = shouldDec ? decryptData(row.data) : row.data
     } catch (e) {
-      console.error(`Error decrypting row ${row._id}:`, e.message)
+      decryptFailCount += 1
+      if (decryptFailCount <= 3) {
+        console.error(`Error decrypting row ${row._id}:`, e.message)
+      } else if (decryptFailCount === 4) {
+        console.error('[db] further decrypt/parse errors suppressed')
+      }
       return {
         _id: row._id
       }
@@ -124,7 +136,12 @@ function createDb (appPath, defaultUserName, { enc, dec } = {}) {
     try {
       r = JSON.parse(raw || '{}')
     } catch (e) {
-      console.error(`Error parsing JSON for row ${row._id}:`, e.message)
+      decryptFailCount += 1
+      if (decryptFailCount <= 3) {
+        console.error(`Error parsing JSON for row ${row._id}:`, e.message)
+      } else if (decryptFailCount === 4) {
+        console.error('[db] further decrypt/parse errors suppressed')
+      }
     }
     return {
       ...r,

@@ -1,6 +1,6 @@
 /**
  * Bridge live tab snapshots between the main window and the standalone Ops window.
- * Diary data already syncs via localStorage; tabs live only in the main process memory.
+ * Diary data syncs via DB KV + BroadcastChannel; tabs live only in the main process memory.
  */
 
 const CHANNEL = 'electerm-ops-tabs'

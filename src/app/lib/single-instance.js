@@ -127,13 +127,22 @@ async function handleSingleInstance (progs) {
   // We are the primary instance, start socket server
   startSocketServer((data) => {
     const win = globalState.get('win')
-    if (win) {
+    if (win && !win.isDestroyed()) {
       if (win.isMinimized()) {
         win.restore()
       }
+      win.setSkipTaskbar(false)
+      win.show()
       win.focus()
       win.webContents.send('add-tab-from-command-line', data)
+      return
     }
+    // Primary process alive without a window — ask create-app to rebuild via activate
+    try {
+      if (app.isReady()) {
+        app.emit('activate')
+      }
+    } catch (e) {}
   })
 
   return true

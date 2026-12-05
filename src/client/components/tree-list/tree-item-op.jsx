@@ -17,6 +17,16 @@ import {
 
 const e = window.translate
 
+function OpBtn ({ title, children }) {
+  return (
+    <Tooltip title={title} mouseEnterDelay={0.2}>
+      <span className='tree-control-btn-wrap'>
+        {children}
+      </span>
+    </Tooltip>
+  )
+}
+
 export default function TreeItemOp (props) {
   const [pendingDeleteItem, setPendingDeleteItem] = useState(null)
   const {
@@ -71,74 +81,75 @@ export default function TreeItemOp (props) {
 
   if (isGroup && !staticList) {
     buttons.push(
-      <FolderAddOutlined
-        key='new-tree'
-        title={`${e('new')} ${e('bookmarkCategory')}`}
-        onClick={handleAddSubCat}
-        className='pointer tree-control-btn'
-      />
+      <OpBtn key='new-tree' title={`${e('new')} ${e('bookmarkCategory')}`}>
+        <FolderAddOutlined
+          onClick={handleAddSubCat}
+          className='pointer tree-control-btn'
+        />
+      </OpBtn>
     )
   }
 
   if (isGroup && staticList) {
     buttons.push(
-      <Tooltip title={e('openAll')} key='open-all-tooltip'>
+      <OpBtn key='open-all-tree' title={e('openAll')}>
         <FolderOpenOutlined
-          key='open-all-tree'
           onClick={handleOpenAll}
           className='pointer open-all-icon tree-control-btn'
         />
-      </Tooltip>
+      </OpBtn>
     )
   }
 
   if (!isGroup && !staticList && item.id) {
     buttons.push(
-      <CopyOutlined
-        key='duplicate-tree'
-        title={e('duplicate')}
-        className='pointer tree-control-btn'
-        onClick={handleDuplicateItem}
-      />
+      <OpBtn key='duplicate-tree' title={e('duplicate')}>
+        <CopyOutlined
+          className='pointer tree-control-btn'
+          onClick={handleDuplicateItem}
+        />
+      </OpBtn>
     )
   }
 
   if (canShowSharedOps) {
     buttons.push(
-      <RightSquareOutlined
-        key='move-tree'
-        className='pointer tree-control-btn'
-        onClick={handleOpenMoveModal}
-      />
+      <OpBtn key='move-tree' title={e('moveTo')}>
+        <RightSquareOutlined
+          className='pointer tree-control-btn'
+          onClick={handleOpenMoveModal}
+        />
+      </OpBtn>
     )
   }
 
   if (!isDefaultGroup && !staticList) {
     buttons.push(
-      <Popconfirm
-        key='delete-tree'
-        title={e('del') + '?'}
-        onConfirm={handleDel}
-        onCancel={() => setPendingDeleteItem(null)}
-        onOpenChange={handleDeleteOpenChange}
-        okText={e('del')}
-        cancelText={e('cancel')}
-        placement='top'
-      >
-        <CloseOutlined title={e('del')} className='pointer tree-control-btn' />
-      </Popconfirm>
+      <OpBtn key='delete-tree' title={e('del')}>
+        <Popconfirm
+          title={e('del') + '?'}
+          onConfirm={handleDel}
+          onCancel={() => setPendingDeleteItem(null)}
+          onOpenChange={handleDeleteOpenChange}
+          okText={e('del')}
+          cancelText={e('cancel')}
+          placement='top'
+        >
+          <CloseOutlined className='pointer tree-control-btn' />
+        </Popconfirm>
+      </OpBtn>
     )
   }
 
   const shouldShowEdit = isGroup ? !staticList : true
   if (shouldShowEdit) {
     buttons.push(
-      <EditOutlined
-        title={e('edit')}
-        key='edit-tree'
-        onClick={handleEditItem}
-        className='pointer edit-icon tree-control-btn'
-      />
+      <OpBtn key='edit-tree' title={e('edit')}>
+        <EditOutlined
+          onClick={handleEditItem}
+          className='pointer edit-icon tree-control-btn'
+        />
+      </OpBtn>
     )
   }
 
@@ -149,6 +160,8 @@ export default function TreeItemOp (props) {
   return (
     <div
       className={`tree-item-op-wrap${pendingDeleteItem ? ' is-active' : ''}`}
+      onClick={e => e.stopPropagation()}
+      onMouseDown={e => e.stopPropagation()}
     >
       {buttons}
     </div>

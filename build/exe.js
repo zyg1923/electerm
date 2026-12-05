@@ -160,14 +160,32 @@ try {
 }
 
 const dist = resolve(root, 'dist')
-console.log('\n[exe] done. Look under dist\\ for *.exe:')
+const winUnpacked = resolve(dist, 'win-unpacked')
+const portableZip = resolve(dist, 'electerm-portable-with-data.zip')
+
+console.log('\n========================================')
+console.log('[exe] 完成 — 产物位置')
+console.log('========================================')
+console.log('')
+console.log('【完整安装包 · NSIS】')
 if (existsSync(dist)) {
-  for (const name of readdirSync(dist)) {
-    if (/\.exe$/i.test(name)) {
-      console.log('  →', resolve(dist, name))
+  const exes = readdirSync(dist).filter(n => /\.exe$/i.test(n))
+  if (exes.length) {
+    for (const name of exes) {
+      console.log(`  ✓ ${resolve(dist, name)}`)
     }
+  } else {
+    console.log(`  · 期望: ${resolve(dist, `electerm-${version}-win-x64-installer.exe`)}`)
   }
 } else {
-  console.log('  (dist folder missing)')
+  console.log('  ✗ dist 目录不存在')
 }
-console.log(`[exe] expected: electerm-${version}-win-*-installer.exe`)
+console.log('')
+console.log('【便携版 · 未打包目录】')
+console.log(`  ${winUnpacked}`)
+console.log(`  ${existsSync(resolve(winUnpacked, 'electerm.exe')) ? '✓' : '·'} electerm.exe`)
+console.log('')
+console.log('【便携版 · 带数据库 zip】（再跑下面命令）')
+console.log(`  ${portableZip}`)
+console.log('  命令: .\\portable-release\\pack-portable-with-data.cmd')
+console.log('========================================\n')

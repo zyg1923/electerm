@@ -52,7 +52,6 @@ import ArchiveDialogHost from '../ops/archive-modal'
 import UnixTimestampTooltip from '../terminal/unix-timestamp-tooltip'
 import ImportProgress from '../common/import-progress.jsx'
 import { pick } from 'lodash-es'
-import deepCopy from 'json-deep-copy'
 import './wrapper.styl'
 import TerminalInfo from '../terminal-info/terminal-info-entry'
 import ShortcutBarEntry from '../terminal/shortcut-bar-entry'
@@ -235,8 +234,15 @@ export default auto(function Index (props) {
     previewThemeId,
     previewThemeDraft
   }
-  const copiedTransfer = deepCopy(fileTransfers)
-  const copiedHistory = deepCopy(transferHistory)
+  // Avoid deepCopy/JSON.stringify of transfer lists on every shell render —
+  // that was a major source of click jank (especially while transfers run).
+  const transferList = fileTransfers || []
+  const historyList = transferHistory || []
+  const fileTransferChanged = transferList.length
+    ? transferList.map(t => (
+      `${t.id}:${t.percent || 0}:${t.speed || ''}:${t.transferred || 0}:${t.size || 0}:${t.pausing ? 1 : 0}:${t.inited ? 1 : 0}:${t.waitingConfirm ? 1 : 0}:${t.error || ''}:${t.status || ''}`
+    )).join('|')
+    : '0'
   const sidebarProps = {
     ...pick(store, [
       'activeItemId',
@@ -256,8 +262,8 @@ export default auto(function Index (props) {
       'openOpsCenter'
     ]),
     zoom: config.zoom,
-    fileTransfers: copiedTransfer,
-    transferHistory: copiedHistory,
+    fileTransfers: transferList,
+    transferHistory: historyList,
     pinned,
     leftSideBarIcons: config.leftSideBarIcons,
     widgetInstancesLength: widgetInstances.length
@@ -272,11 +278,11 @@ export default auto(function Index (props) {
     installSrc
   }
   const conflictStoreProps = {
-    fileTransferChanged: JSON.stringify(copiedTransfer),
-    fileTransfers: copiedTransfer
+    fileTransferChanged,
+    fileTransfers: transferList
   }
   const resProps = {
-    resolutions: deepCopy(store.resolutions),
+    resolutions: store.resolutions || [],
     openResolutionEdit
   }
 
@@ -419,7 +425,7 @@ export default auto(function Index (props) {
         )}
         <RightSidePanel {...rightPanelProps}>
           {!isAIDisabled() && <AIChat {...aiChatProps} />}
-          <TerminalInfo key={store.activeTabId} store={store} {...deepCopy(store.terminalInfoProps)} />
+          <TerminalInfo key={store.activeTabId} store={store} {...(store.terminalInfoProps || {})} />
         </RightSidePanel>
         <SshConfigLoadNotify {...sshConfigProps} />
         <LoadSshConfigs

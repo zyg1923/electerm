@@ -35,6 +35,24 @@ import wait from '../../common/wait'
 import { openArchiveDialog } from '../ops/archive-modal'
 import { detectFormatFromName } from '../ops/ops-archive'
 import {
+  fileToMetaKey,
+  getFileMeta,
+  setFileMeta,
+  touchFileAccess,
+  heatLevel,
+  COLOR_SWATCHES
+} from './sftp-file-meta'
+import { loadColorSwatches } from './sftp-visual-assets'
+import { ColorPreviewCell } from './sftp-color-preview'
+import FileThumbnail from './sftp-thumbnail'
+import { MetaBadges, openMetaEditorStore } from './sftp-file-meta-ui'
+import { ROW_INDEX_WIDTH } from './sftp-col-width'
+import {
+  canPreviewAsText,
+  resolvePreviewCapability,
+  warnIfCannotPreview
+} from './sftp-file-preview'
+import {
   fileOperationsMap,
   isWin, transferTypeMap, typeMap,
   paneMap,
@@ -77,6 +95,53 @@ export default class FileSection extends React.Component {
     this.domRef = React.createRef()
     this.id = 'file-' + this.props.file.id
     this._hierarchyLoading = {}
+  }
+
+  /** 虚拟列表滑动时同窗行会反复收到新 props 对象，尽量跳过无意义重绘 */
+  shouldComponentUpdate (nextProps, nextState) {
+    if (this.state !== nextState) {
+      if (
+        this.state.file !== nextState.file ||
+        this.state.overwriteStrategy !== nextState.overwriteStrategy ||
+        this.state.dropdownOpen !== nextState.dropdownOpen ||
+        this.state.hierarchyCache !== nextState.hierarchyCache
+      ) {
+        return true
+      }
+    }
+    const p = this.props
+    const n = nextProps
+    const pf = p.file || {}
+    const nf = n.file || {}
+    if (pf.id !== nf.id) return true
+    if (
+      pf.name !== nf.name ||
+      pf.size !== nf.size ||
+      pf.isDirectory !== nf.isDirectory ||
+      pf.isSymbolicLink !== nf.isSymbolicLink ||
+      pf.isSymbol !== nf.isSymbol ||
+      pf.modifyTime !== nf.modifyTime ||
+      pf.mtime !== nf.mtime ||
+      pf.mode !== nf.mode ||
+      pf.isEditing !== nf.isEditing ||
+      pf.nameTemp !== nf.nameTemp ||
+      pf.fullPath !== nf.fullPath
+    ) {
+      return true
+    }
+    if (p.rowIndex !== n.rowIndex) return true
+    if (p.speedQuery !== n.speedQuery) return true
+    if (p.speedHit !== n.speedHit) return true
+    if (p.tableMinWidth !== n.tableMinWidth) return true
+    if (p.properties !== n.properties) return true
+    if (p.cls !== n.cls) return true
+    if (p.layout !== n.layout) return true
+    if (p.type !== n.type) return true
+    const id = pf.id
+    const wasSel = !!p.selectedFiles?.has?.(id)
+    const nowSel = !!n.selectedFiles?.has?.(id)
+    if (wasSel !== nowSel) return true
+    return false
   }
 
   componentDidMount () {
@@ -490,6 +555,9 @@ export default class FileSection extends React.Component {
 
   doRename = () => {
     const file = copy(this.state.file)
+    if (!file || file.isParent || file.isEmpty || file.isEditing) {
+      return
+    }
     file.nameTemp = file.name
     file.isEditing = true
     this.props.modifier({
@@ -587,8 +655,50 @@ export default class FileSection extends React.Component {
     let list = this.props[type]
     list = list.filter(p => p.id)
     this.props.modifier({
-      [type]: list
+      [type]: list,
+      onEditFile: false
     })
+    this.refocusFileList()
+  }
+
+  /** After rename Input unmounts, put focus back so F2 keeps working. */
+  refocusFileList = () => {
+    const type = this.state.file?.type || this.props.file?.type
+    window.setTimeout(() => {
+      const sel = type
+        ? `.sftp-${type}-section .sftp-table-scroll`
+        : '.sftp-table-scroll'
+      const panel = document.querySelector(sel) || document.querySelector(
+        type ? `.sftp-${type}-section .sftp-table-content` : '.sftp-table-content'
+      )
+      if (panel && typeof panel.focus === 'function') {
+        panel.focus({ preventScroll: true })
+      }
+    }, 30)
+  }
+
+  /** Esc: discard rename / new-name edit and restore original. */
+  cancelEdit = () => {
+    const file = copy(this.state.file)
+    const { type, id } = file
+    this._renameCancelled = true
+    if (!id) {
+      return this.cancelNew(type)
+    }
+    delete file.nameTemp
+    delete file.isEditing
+    this.props.modifier({
+      onEditFile: false
+    })
+    this.setState({ file }, () => this.refocusFileList())
+  }
+
+  handleEditKeyDown = (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      e.stopPropagation()
+      this.cancelEdit()
+    }
   }
 
   localCreateNew = async file => {
@@ -663,6 +773,7 @@ export default class FileSection extends React.Component {
         selectedFiles: new Set()
       })
     }
+    this.props.setClickFileId?.(this.id)
     this.props.modifier({
       lastClickedFile: file
     })
@@ -724,6 +835,11 @@ export default class FileSection extends React.Component {
   }
 
   handleBlur = () => {
+    // Esc already cancelled; ignore the blur that follows unmount/focus loss
+    if (this._renameCancelled) {
+      this._renameCancelled = false
+      return
+    }
     const file = copy(this.state.file)
     const { nameTemp, name, type, id } = this.state.file
     if (name === nameTemp) {
@@ -732,9 +848,12 @@ export default class FileSection extends React.Component {
       }
       delete file.nameTemp
       delete file.isEditing
+      this.props.modifier({
+        onEditFile: false
+      })
       return this.setState({
         file
-      })
+      }, () => this.refocusFileList())
     }
     if (!id) {
       return this.createNew(file)
@@ -751,20 +870,28 @@ export default class FileSection extends React.Component {
     const { localPath } = this.props
     const p1 = resolve(localPath, oldname)
     const p2 = resolve(localPath, newname)
+    this.props.modifier({
+      onEditFile: false
+    })
     await window.fs.rename(p1, p2).catch(window.store.onError)
-    this.props.localList()
+    await this.props.localList()
+    this.refocusFileList()
   }
 
   remoteRename = async (oldname, newname) => {
     const { remotePath, sftp } = this.props
     const p1 = resolve(remotePath, oldname)
     const p2 = resolve(remotePath, newname)
+    this.props.modifier({
+      onEditFile: false
+    })
     const res = await sftp.rename(p1, p2)
       .catch(window.store.onError)
       .then(() => true)
     if (res) {
-      this.props.remoteList()
+      await this.props.remoteList()
     }
+    this.refocusFileList()
   }
 
   handleChange = e => {
@@ -776,7 +903,73 @@ export default class FileSection extends React.Component {
     })
   }
 
+  getMetaKey = (file = this.props.file || this.state.file) => {
+    return fileToMetaKey(file, this.props.tab)
+  }
+
+  getFileMetaData = (file = this.props.file || this.state.file) => {
+    const key = this.getMetaKey(file)
+    return key ? getFileMeta(key) : null
+  }
+
+  touchMetaAccess = (file = this.props.file || this.state.file) => {
+    const key = this.getMetaKey(file)
+    if (key) touchFileAccess(key)
+  }
+
+  openFileMetaEditor = (focus = 'all') => {
+    const file = this.props.file || this.state.file
+    if (!file || file.isParent || file.isEmpty) return
+    const mode = typeof focus === 'string' ? focus : 'all'
+    if (typeof this.props.openMetaEditor === 'function') {
+      this.props.openMetaEditor(file, mode)
+      return
+    }
+    openMetaEditorStore(file, this.props.tab, mode)
+  }
+
+  openFileMetaIcon = () => this.openFileMetaEditor('icon')
+
+  openPathIconPicker = () => {
+    const file = this.props.file || this.state.file
+    if (!file || file.isParent || file.isEmpty) return
+    const key = fileToMetaKey(file, this.props.tab)
+    if (typeof this.props.openPathIconPicker === 'function') {
+      this.props.openPathIconPicker(key, file)
+    }
+  }
+  openFileMetaColor = () => this.openFileMetaEditor('color')
+  openFileMetaTags = () => this.openFileMetaEditor('tags')
+  openFileMetaNote = () => this.openFileMetaEditor('note')
+  openFileMetaFields = () => this.openFileMetaEditor('fields')
+
+  batchTagImportant = () => this.props.onMetaBatch?.({ mergeTags: ['important'] })
+  batchTagPending = () => this.props.onMetaBatch?.({ mergeTags: ['pending'] })
+  batchTagDone = () => this.props.onMetaBatch?.({ mergeTags: ['done'] })
+  batchPinOn = () => this.props.onMetaBatch?.({ pinned: true })
+  batchPinOff = () => this.props.onMetaBatch?.({ pinned: false })
+  batchClearColor = () => this.props.onMetaBatch?.({ color: '' })
+  batchSetColor = (hex) => this.props.onMetaBatch?.({ color: hex })
+
+  previewFile = () => {
+    const file = this.props.file || this.state.file
+    if (!warnIfCannotPreview(file)) return
+    this.props.previewFile?.(file)
+  }
+
+  toggleFilePin = () => {
+    const file = this.props.file || this.state.file
+    const key = this.getMetaKey(file)
+    if (!key) return
+    const cur = getFileMeta(key)
+    setFileMeta(key, { pinned: !cur.pinned })
+    message.success(cur.pinned ? '已取消置顶' : '已置顶')
+    this.forceUpdate()
+    this.props.onMetaChange?.()
+  }
+
   enterDirectory = (e, file = this.state.file) => {
+    this.touchMetaAccess(file)
     e && e.stopPropagation && e.stopPropagation()
     const { type, name, isParent, path: filePath } = file
     const n = `${type}Path`
@@ -987,6 +1180,7 @@ export default class FileSection extends React.Component {
   }
 
   openGuiEditor = () => {
+    this.touchMetaAccess()
     const file = this.state.file
     if (!file || file.isParent || file.isEmpty || file.isDirectory) {
       return
@@ -1013,6 +1207,12 @@ export default class FileSection extends React.Component {
     }
     if (edit === true) {
       return this.editFile()
+    }
+    // 双击：可预览 → 预览；Office/未知等不支持 → 系统默认打开
+    const cap = resolvePreviewCapability(file)
+    const canPreview = cap.ok && cap.kind && cap.kind !== 'office-unsupported'
+    if (canPreview && typeof this.props.previewFile === 'function') {
+      return this.props.previewFile(file)
     }
     return this.openWithDefaultApp()
   }
@@ -1353,8 +1553,21 @@ export default class FileSection extends React.Component {
       message.error(e('invalidTempFilePath'))
       return
     }
-    const text = await this.fetchEditorText(remotePath, file.type)
-    await window.fs.writeFile(tempPath, text)
+    try {
+      // 优先二进制下载，避免 docx/pdf/媒体被当文本写坏
+      const sftp = this.props.sftp
+      if (sftp?.readFileAsBase64 && window.fs?.writeFile) {
+        const b64 = await sftp.readFileAsBase64(remotePath)
+        const bin = Uint8Array.from(atob(String(b64 || '')), c => c.charCodeAt(0))
+        await window.fs.writeFile(tempPath, bin)
+      } else {
+        const text = await this.fetchEditorText(remotePath, file.type)
+        await window.fs.writeFile(tempPath, text)
+      }
+    } catch (err) {
+      message.error(err?.message || String(err) || '打开失败')
+      return
+    }
     this.watchingFile = tempPath
     this.watchFile(tempPath)
   }
@@ -1725,10 +1938,18 @@ export default class FileSection extends React.Component {
       >
         {this.renderTreeToggle()}
         <span className={(isSymbolicLink || isSymbol) ? 'sftp-icon-symlink-wrap' : null}>
-          <ExtIcon file={file} className='mg1r' />
+          <FileThumbnail
+            file={file}
+            sftp={this.props.sftp}
+            size={22}
+            className='mg1r'
+            customIcon={this.getFileMetaData(file)?.icon || ''}
+            metaKey={fileToMetaKey(file, this.props.tab)}
+          />
         </span>
         <span className='sftp-tree-name elli'>
           {this.renderLinkName(name)}
+          {this.renderMetaBadges(this.getFileMetaData(file))}
         </span>
       </div>
     )
@@ -1740,13 +1961,13 @@ export default class FileSection extends React.Component {
     if (!file || file.isParent || file.isEmpty) {
       return null
     }
+    const meta = this.getFileMetaData(file)
     return (
       <Tooltip
-        title={<FileHoverTip file={file} />}
+        title={<FileHoverTip file={file} meta={meta} />}
         mouseEnterDelay={0.15}
         mouseLeaveDelay={0.05}
         placement='left'
-        destroyOnHidden
       >
         <span
           className='sftp-file-info-btn'
@@ -1763,30 +1984,58 @@ export default class FileSection extends React.Component {
 
   renderHoverTipWrap (node) {
     const file = this.props.file || this.state.file
-    if (!file || file.isParent || file.isEmpty || !isSymlinkFile(file)) {
+    if (!file || file.isParent || file.isEmpty) {
       return node
     }
-    // 软链：整行名称区域悬停也展示链接信息（不仅 ⓘ）
+    const meta = this.getFileMetaData(file)
+    // 整行悬停展示文件名 + 详细信息
     return (
       <Tooltip
-        title={<FileHoverTip file={file} />}
-        mouseEnterDelay={0.25}
+        title={<FileHoverTip file={file} meta={meta} />}
+        mouseEnterDelay={0.35}
         mouseLeaveDelay={0.05}
         placement='topLeft'
-        destroyOnHidden
       >
-        <span className='sftp-symlink-hover-wrap'>{node}</span>
+        <span className='sftp-file-hover-wrap' title={file.name || ''}>{node}</span>
       </Tooltip>
     )
   }
 
+  renderMetaBadges (meta) {
+    return (
+      <MetaBadges
+        meta={meta}
+        compact
+        showQuickActions
+        onNoteClick={this.openFileMetaNote}
+        onFieldsClick={this.openFileMetaFields}
+      />
+    )
+  }
+
   renderItemInner () {
-    const { layout = 'table', properties = [] } = this.props
+    const { layout = 'table', properties = [], tableMinWidth, rowIndex } = this.props
     if (layout === 'tree') {
       return this.renderTreeBody()
     }
+    const file = this.state.file || this.props.file
+    const showIndex = !file?.isParent && !file?.isEmpty && rowIndex != null
     return (
-      <div className='file-props-div'>
+      <div
+        className='file-props-div'
+        style={tableMinWidth ? { minWidth: tableMinWidth } : undefined}
+      >
+        <div
+          className='sftp-file-prop noise shi-rowIndex sftp-row-index'
+          style={{
+            width: ROW_INDEX_WIDTH,
+            flex: `0 0 ${ROW_INDEX_WIDTH}px`,
+            minWidth: ROW_INDEX_WIDTH
+          }}
+          title={showIndex ? `序号 ${rowIndex}（Alt+${rowIndex}）` : ''}
+        >
+          {showIndex ? rowIndex : ''}
+        </div>
         {
           properties.map(this.renderProp)
         }
@@ -1881,6 +2130,23 @@ export default class FileSection extends React.Component {
       size < maxEditFileSize
     const res = []
     const linked = isSymlinkFile(this.props.file || this.state.file)
+    // 文件夹：第一项默认「进入」；文件：第一项「预览」
+    if (isDirectory && isRealFile && !shouldShowSelectedMenu) {
+      res.push({
+        func: 'doEnterDirectory',
+        icon: 'EnterOutlined',
+        text: e('enter'),
+        subText: 'Alt+序号'
+      })
+    }
+    if (!isDirectory && isRealFile && !shouldShowSelectedMenu) {
+      res.push({
+        func: 'previewFile',
+        icon: 'EyeOutlined',
+        text: '预览',
+        subText: 'Alt+序号'
+      })
+    }
     if (linked && isRealFile) {
       res.push({
         func: 'openLinkTarget',
@@ -1894,11 +2160,6 @@ export default class FileSection extends React.Component {
         icon: 'ReloadOutlined',
         text: '刷新',
         subText: 'F5'
-      })
-      res.push({
-        func: 'doEnterDirectory',
-        icon: 'EnterOutlined',
-        text: e('enter')
       })
       if (typeof this.props.listDirFiles === 'function') {
         const rootPath = this.getHierarchyRootPath()
@@ -1970,7 +2231,7 @@ export default class FileSection extends React.Component {
         text: `另存为…:${e('selected')}(${len})`
       })
     }
-    if (!isDirectory && isRealFile) {
+    if (!isDirectory && isRealFile && !shouldShowSelectedMenu) {
       res.push({
         func: 'openGuiEditor',
         icon: 'EditOutlined',
@@ -1985,6 +2246,61 @@ export default class FileSection extends React.Component {
         func: 'openWithSystemEditorDirect',
         icon: 'EditOutlined',
         text: '使用系统编辑器编辑'
+      })
+    }
+    if (shouldShowSelectedMenu) {
+      res.push({
+        func: 'batch-meta-submenu',
+        icon: 'TagsOutlined',
+        text: `批量元数据 (${len})`,
+        children: [
+          {
+            func: 'batchTagImportant',
+            icon: 'TagsOutlined',
+            text: '标为重要'
+          },
+          {
+            func: 'batchTagPending',
+            icon: 'TagsOutlined',
+            text: '标待处理'
+          },
+          {
+            func: 'batchTagDone',
+            icon: 'TagsOutlined',
+            text: '标已完成'
+          },
+          {
+            func: 'batchPinOn',
+            icon: 'PushpinOutlined',
+            text: '批量置顶'
+          },
+          {
+            func: 'batchPinOff',
+            icon: 'PushpinOutlined',
+            text: '取消置顶'
+          },
+          {
+            func: 'batch-color-submenu',
+            icon: 'BgColorsOutlined',
+            text: '颜色分类',
+            children: [
+              ...(loadColorSwatches() || COLOR_SWATCHES).map(c => ({
+                func: `batchSetColor:${c}`,
+                text: c,
+                iconNode: (
+                  <span
+                    className='sftp-meta-color-dot'
+                    style={{ background: c, marginRight: 0 }}
+                  />
+                )
+              })),
+              {
+                func: 'batchClearColor',
+                text: '清除颜色'
+              }
+            ]
+          }
+        ]
       })
     }
     if (isRealFile && isLocal) {
@@ -2061,6 +2377,41 @@ export default class FileSection extends React.Component {
         func: 'onCopyPath',
         icon: 'CopyOutlined',
         text: e('copyFilePath')
+      })
+      res.push({
+        func: 'openFileMetaIcon',
+        icon: 'SmileOutlined',
+        text: '自定义图标 (emoji)'
+      })
+      res.push({
+        func: 'openPathIconPicker',
+        icon: 'PictureOutlined',
+        text: '指定 SVG 图标'
+      })
+      res.push({
+        func: 'openFileMetaColor',
+        icon: 'BgColorsOutlined',
+        text: '颜色 / 排序权重'
+      })
+      res.push({
+        func: 'openFileMetaTags',
+        icon: 'TagsOutlined',
+        text: '状态标签'
+      })
+      res.push({
+        func: 'openFileMetaNote',
+        icon: 'EditOutlined',
+        text: '备注'
+      })
+      res.push({
+        func: 'openFileMetaFields',
+        icon: 'FormOutlined',
+        text: '自定义字段'
+      })
+      res.push({
+        func: 'toggleFilePin',
+        icon: 'PushpinOutlined',
+        text: (this.getFileMetaData()?.pinned ? '取消置顶' : '置顶')
       })
     }
     if (enableSsh !== false || isLocal) {
@@ -2185,6 +2536,7 @@ export default class FileSection extends React.Component {
           onChange={this.handleChange}
           onBlur={this.handleBlur}
           onPressEnter={this.handleBlur}
+          onKeyDown={this.handleEditKeyDown}
         />
       </div>
     )
@@ -2212,28 +2564,58 @@ export default class FileSection extends React.Component {
       value = this.props[`${type}GidTree`]['' + value] || value
     }
     if (id === 'name') {
+      const meta = this.getFileMetaData(file)
+      const metaKey = fileToMetaKey(file, this.props.tab)
       typeIcon = (
         <span className={(isSymbolicLink || file.isSymbol) ? 'sftp-icon-symlink-wrap' : null}>
-          <ExtIcon file={file} className='mg1r' />
+          <FileThumbnail
+            file={file}
+            sftp={this.props.sftp}
+            size={28}
+            className='mg1r'
+            customIcon={meta?.icon || ''}
+            metaKey={metaKey}
+          />
         </span>
       )
       // 标记已并入 renderLinkName（「链」徽章 + → 目标），这里不再重复 *
       symbolicLinkText = null
-      value = this.renderLinkName(file.name)
+      value = (
+        <>
+          {this.renderLinkName(file.name)}
+          {this.renderMetaBadges(meta)}
+        </>
+      )
     } else if (id === 'mode') {
       value = permission2mode(mode2permission(value))
+    } else if (id === 'color') {
+      const meta = this.getFileMetaData(file)
+      value = (
+        <ColorPreviewCell
+          color={meta?.color}
+          weight={meta?.sortWeight}
+          onClick={(e) => {
+            e.stopPropagation()
+            this.openFileMetaColor()
+          }}
+        />
+      )
     } else if (id.toLowerCase().includes('time')) {
       value = time(value)
     }
+    const w = Number(size) || 80
+    const isGrow = id === 'name'
     const divProps = {
-      className: `sftp-file-prop noise shi-${id}`,
-      style: {
-        width: size + '%',
-        flexBasis: `${size}%`
-      },
-      title: typeof value === 'string' || typeof value === 'number'
-        ? value
-        : (file.name || '')
+      className: `sftp-file-prop noise shi-${id}` + (isGrow ? ' is-grow' : ''),
+      style: isGrow
+        ? { flex: `1 1 ${w}px`, minWidth: w }
+        : { width: w, flex: `0 0 ${w}px`, minWidth: w },
+      // 名称列始终用完整文件名；其它列字符串值直接作 tip
+      title: id === 'name'
+        ? (file.name || '')
+        : (typeof value === 'string' || typeof value === 'number'
+          ? String(value)
+          : (id === 'color' ? undefined : (file.name || '')))
     }
     if (isParent && id !== 'name') {
       value = null
@@ -2266,20 +2648,26 @@ export default class FileSection extends React.Component {
     const selected = selectedFiles.has(id)
     const speedQuery = this.props.speedQuery || ''
     const speedOn = !!speedQuery
+    const meta = (!isParent && !file.isEmpty) ? this.getFileMetaData(file) : null
+    const heat = meta ? heatLevel(meta) : 0
     const className = classnames('sftp-item', cls, type, {
       directory: isDirectory,
       selected,
       'sftp-tree-item': this.props.layout === 'tree',
       'sftp-speed-hit': speedOn && this.props.speedHit,
-      'sftp-speed-miss': speedOn && !this.props.speedHit && !isParent && !file.isEmpty
+      'sftp-speed-miss': speedOn && !this.props.speedHit && !isParent && !file.isEmpty,
+      'sftp-meta-cold': heat < 0,
+      'sftp-meta-hot': heat >= 3
     })
+    const tableMinWidth = this.props.tableMinWidth
     const props = {
       className,
       draggable: draggable && !isParent,
       onDragStart: onDragStart || this.onDragStart,
       'data-id': id,
       id: this.id,
-      'data-type': type
+      'data-type': type,
+      style: tableMinWidth ? { minWidth: tableMinWidth } : undefined
     }
     return (
       <div

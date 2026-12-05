@@ -28,7 +28,9 @@ export default {
   terminalBackgroundTextSize: 48,
   terminalBackgroundTextColor: '#ffffff',
   terminalBackgroundTextFontFamily: 'Maple Mono',
-  rendererType: 'dom',
+  // webGL uses GPU for glyph raster — smoother terminal scroll than DOM.
+  // Existing installs keep their saved setting; change in 设置 → 终端.
+  rendererType: 'webGL',
   terminalType: 'xterm-256color',
   keepaliveCountMax: 10,
   keyword2FA: 'verification code,otp,one-time,two-factor,2fa,totp,authenticator,duo,yubikey,security code,mfa,passcode',
@@ -51,8 +53,8 @@ export default {
   transferChunkSize: 32,
   /** Unit for transferChunkSize: KB | MB | GB */
   transferChunkSizeUnit: 'KB',
-  /** Parallel segment count for one file (1–256) */
-  transferConcurrency: 64,
+  /** Global transfer thread-pool cap (1–256); each task defaults to 1 thread */
+  transferConcurrency: 8,
   /** false = whole file on one thread, no parallel chunks */
   transferChunkEnabled: true,
   backspaceMode: '^?',
@@ -85,7 +87,8 @@ export default {
   filePropsEnabled: [
     'name',
     'size',
-    'modifyTime'
+    'modifyTime',
+    'color'
   ],
   hideIP: false,
   dataSyncSelected: 'all',

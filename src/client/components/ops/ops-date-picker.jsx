@@ -2,7 +2,7 @@
  * DatePicker / RangePicker with zh locale and year/month quick jump.
  */
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { DatePicker, Select } from 'antd'
 import dayjs from 'dayjs'
 import { datePickerLocaleSunday, ensureSundayWeekStart } from './ops-week-locale'
@@ -51,6 +51,11 @@ function YmBar ({ value, onJump }) {
   )
 }
 
+function dateTimeKey (d, withTime) {
+  if (!d?.isValid?.()) return ''
+  return withTime ? d.format('YYYY-MM-DD HH:mm') : d.format('YYYY-MM-DD')
+}
+
 export function OpsDatePicker ({
   value,
   onChange,
@@ -58,17 +63,32 @@ export function OpsDatePicker ({
   panelRender,
   ...rest
 }) {
+  const withTime = !!rest.showTime
+  const valueKey = dateTimeKey(value, withTime)
+  // 稳定受控 value：父组件每次 dayjs(str) 新引用会让打开中的面板选中态被打回
+  const [stableValue, setStableValue] = useState(() => value || null)
   const [pickerValue, setPickerValue] = useState(() => value || dayjs())
 
   useEffect(() => {
-    if (value && value.isValid?.()) setPickerValue(value)
-  }, [value])
+    if (!valueKey) {
+      setStableValue(null)
+      return
+    }
+    if (value && value.isValid?.()) {
+      setStableValue(prev => (
+        prev && dateTimeKey(prev, withTime) === valueKey ? prev : value
+      ))
+      setPickerValue(prev => (
+        prev && dateTimeKey(prev, withTime) === valueKey ? prev : value
+      ))
+    }
+  }, [valueKey, withTime])
 
   return (
     <DatePicker
       {...rest}
       locale={locale}
-      value={value}
+      value={stableValue}
       onChange={onChange}
       pickerValue={pickerValue}
       onPickerValueChange={setPickerValue}
@@ -88,6 +108,58 @@ export function OpsDatePicker ({
   )
 }
 
+/**
+ * 加班起止专用：打开后用本地 draft 跟手点选；只有点「确定」才 onCommit。
+ * 这样父级重渲染 / 时长回声改 valueStr 时，不会把面板里的时间打回去。
+ */
+export function OpsOtDateTimePicker ({
+  valueStr,
+  onCommit,
+  style,
+  ...rest
+}) {
+  const [open, setOpen] = useState(false)
+  const [draft, setDraft] = useState(null)
+  const draftRef = useRef(null)
+  const committed = valueStr ? dayjs(valueStr) : null
+  const show = open ? draft : committed
+
+  return (
+    <OpsDatePicker
+      {...rest}
+      showTime={{ format: 'HH:mm', defaultOpenValue: committed || dayjs() }}
+      format='YYYY-MM-DD HH:mm'
+      style={style}
+      open={open}
+      value={show}
+      onOpenChange={(next) => {
+        if (next) {
+          const init = valueStr ? dayjs(valueStr) : null
+          draftRef.current = init
+          setDraft(init)
+          setOpen(true)
+          return
+        }
+        setOpen(false)
+        draftRef.current = null
+        setDraft(null)
+      }}
+      onChange={(d) => {
+        // 跟手更新本地 draft，先不写父级（避免时长联动把值打回）
+        draftRef.current = d
+        setDraft(d)
+      }}
+      onOk={(d) => {
+        const final = (d && d.isValid?.() ? d : draftRef.current)
+        if (final && final.isValid?.()) onCommit?.(final)
+        setOpen(false)
+        draftRef.current = null
+        setDraft(null)
+      }}
+    />
+  )
+}
+
 export function OpsRangePicker ({
   value,
   onChange,
@@ -96,10 +168,16 @@ export function OpsRangePicker ({
   ...rest
 }) {
   const [pickerValue, setPickerValue] = useState(() => value?.[0] || dayjs())
+  const valueKey = dateTimeKey(value?.[0], !!rest.showTime)
 
   useEffect(() => {
-    if (value?.[0]?.isValid?.()) setPickerValue(value[0])
-  }, [value])
+    if (value?.[0]?.isValid?.()) {
+      const next = value[0]
+      setPickerValue(prev => (
+        prev && dateTimeKey(prev, !!rest.showTime) === valueKey ? prev : next
+      ))
+    }
+  }, [valueKey])
 
   return (
     <AntRangePicker

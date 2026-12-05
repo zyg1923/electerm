@@ -1,0 +1,847 @@
+.sftp-meta-badges
+  display inline-flex
+  align-items center
+  gap 3px
+  margin-left 6px
+  vertical-align middle
+  max-width 48%
+  overflow hidden
+  pointer-events auto
+  position relative
+  z-index 5
+  .sftp-meta-tag
+    margin-inline-end 0
+    font-size 11px
+    line-height 18px
+    padding 0 5px
+  .sftp-meta-kv
+    max-width 90px
+    overflow hidden
+    text-overflow ellipsis
+    cursor pointer
+  .sftp-meta-note-btn
+  .sftp-meta-fields-btn
+    cursor pointer
+    user-select none
+    &.is-on
+      border-color rgba(22, 119, 255, 0.45)
+    &.is-quick
+      opacity 0
+      border-style dashed
+      .sftp-item:hover &
+        opacity 0.7
+      &:hover
+        opacity 1
+  .sftp-meta-fields-btn.is-on
+    font-weight 600
+  .sftp-meta-pin
+    color #faad14
+    font-size 12px
+  .sftp-meta-heat
+    display inline-block
+    width 8px
+    height 8px
+    border-radius 2px
+    flex-shrink 0
+    &.heat--1
+      background rgba(140, 140, 140, 0.55)
+    &.heat-1
+      background rgba(82, 196, 26, 0.45)
+    &.heat-2
+      background rgba(82, 196, 26, 0.7)
+    &.heat-3
+      background #faad14
+    &.heat-4
+      background #ff4d4f
+
+.sftp-item.sftp-meta-cold
+  opacity 0.55
+.sftp-item.sftp-meta-hot
+  .file-bg
+    background rgba(255, 77, 79, 0.06)
+
+.sftp-meta-custom-icon
+  display inline-flex
+  align-items center
+  justify-content center
+  width 16px
+  height 16px
+  font-size 14px
+  line-height 1
+  margin-right 6px
+
+.sftp-meta-color-dot
+  display inline-block
+  width 10px
+  height 10px
+  border-radius 50%
+  margin-right 4px
+  vertical-align middle
+  flex-shrink 0
+  border 1px solid rgba(127, 127, 127, 0.35)
+  &.is-empty
+    background transparent
+    border-style dashed
+    opacity 0.35
+
+.sftp-meta-color-cell
+  display inline-flex
+  align-items center
+  gap 5px
+  max-width 100%
+  .sftp-meta-color-dot
+    margin-right 0
+    width 12px
+    height 12px
+    flex-shrink 0
+  .sftp-meta-weight
+    font-size 11px
+    opacity 0.65
+  .sftp-meta-color-texts
+    display flex
+    flex-direction column
+    min-width 0
+    line-height 1.15
+  .sftp-meta-color-hex
+    font-size 11px
+    opacity 0.9
+    overflow hidden
+    text-overflow ellipsis
+    white-space nowrap
+  .sftp-meta-color-rgb
+    font-size 10px
+    opacity 0.55
+    overflow hidden
+    text-overflow ellipsis
+    white-space nowrap
+  &.is-editable
+    pointer-events auto
+    cursor pointer
+    padding 1px 4px
+    border-radius 4px
+    &:hover
+      background rgba(123, 140, 255, 0.18)
+  &.is-empty-cell
+    opacity 0.55
+
+.sftp-color-preview-block
+  display flex
+  align-items center
+  gap 8px
+  margin-top 6px
+  padding 6px 8px
+  border-radius 6px
+  background rgba(255, 255, 255, 0.06)
+  .sftp-color-preview-swatch
+    width 28px
+    height 28px
+    border-radius 6px
+    flex-shrink 0
+    border 1px solid rgba(255, 255, 255, 0.18)
+    box-shadow inset 0 0 0 1px rgba(0, 0, 0, 0.15)
+  .sftp-color-preview-texts
+    min-width 0
+  .sftp-color-preview-line
+    display flex
+    gap 8px
+    font-size 12px
+    line-height 1.45
+  .sftp-color-preview-label
+    opacity 0.5
+    width 28px
+    flex-shrink 0
+  .sftp-color-preview-hex
+  .sftp-color-preview-rgb
+    font-variant-numeric tabular-nums
+    word-break break-all
+
+.sftp-meta-fields-pop
+  max-width 320px
+  .sftp-meta-fields-pop-hd
+    font-weight 600
+    margin-bottom 6px
+    font-size 12px
+  .sftp-meta-fields-pop-list
+    margin 0
+    padding 0
+    list-style none
+    max-height 180px
+    overflow-y auto
+    overscroll-behavior contain
+    li
+      display flex
+      align-items baseline
+      gap 6px
+      padding 3px 0
+      border-bottom 1px solid rgba(127, 127, 127, 0.12)
+      font-size 12px
+      line-height 1.4
+    .sftp-meta-fields-idx
+      flex 0 0 18px
+      opacity 0.55
+      font-variant-numeric tabular-nums
+    .sftp-meta-fields-key
+      flex 0 0 auto
+      max-width 90px
+      overflow hidden
+      text-overflow ellipsis
+      font-weight 600
+    .sftp-meta-fields-sep
+      opacity 0.45
+    .sftp-meta-fields-val
+      flex 1
+      min-width 0
+      word-break break-all
+
+.sftp-meta-fields-editor
+  .sftp-meta-fields-add
+    display flex
+    gap 8px
+    margin-bottom 12px
+    .sftp-meta-fields-add-key
+      width 28%
+      flex 0 0 28%
+    .sftp-meta-fields-add-val
+      flex 1
+      min-width 0
+
+.sftp-meta-fields-table-wrap
+  border 1px solid rgba(127, 127, 127, 0.18)
+  border-radius 10px
+  overflow hidden
+  background rgba(255, 255, 255, 0.03)
+
+.sftp-meta-fields-table-hd
+  display flex
+  align-items center
+  gap 8px
+  padding 8px 12px
+  font-size 11px
+  font-weight 600
+  letter-spacing 0.02em
+  opacity 0.55
+  border-bottom 1px solid rgba(127, 127, 127, 0.14)
+  background rgba(0, 0, 0, 0.18)
+  .col-idx
+    width 28px
+    flex 0 0 28px
+    text-align center
+  .col-key
+    width 26%
+    flex 0 0 26%
+  .col-val
+    flex 1
+  .col-op
+    width 28px
+    flex 0 0 28px
+
+.sftp-meta-fields-table-body
+  max-height 260px
+  overflow-y auto
+  overscroll-behavior contain
+
+.sftp-meta-fields-row
+  display flex
+  align-items center
+  gap 8px
+  padding 8px 12px
+  border-bottom 1px solid rgba(127, 127, 127, 0.1)
+  transition background 0.15s ease
+  &:last-child
+    border-bottom none
+  &:hover
+    background rgba(123, 140, 255, 0.08)
+  .col-idx
+    width 28px
+    flex 0 0 28px
+    text-align center
+    opacity 0.45
+    font-variant-numeric tabular-nums
+    font-size 12px
+  .col-key
+    width 26%
+    flex 0 0 26%
+    overflow hidden
+    text-overflow ellipsis
+    white-space nowrap
+    font-weight 600
+    font-size 12px
+  .col-val
+    flex 1
+    min-width 0
+    .ant-input
+      font-size 12px
+      padding 0 4px
+      background transparent
+  .col-op
+    width 28px
+    flex 0 0 28px
+    text-align center
+
+.sftp-meta-fields-del
+  width 22px
+  height 22px
+  border none
+  border-radius 50%
+  background transparent
+  color var(--text)
+  opacity 0.4
+  cursor pointer
+  font-size 16px
+  line-height 1
+  padding 0
+  &:hover
+    opacity 1
+    color #ff7a9e
+    background rgba(255, 122, 158, 0.12)
+
+.sftp-meta-fields-empty
+  text-align center
+  opacity 0.4
+  padding 28px 12px
+  font-size 12px
+
+.sftp-meta-swatch
+  width 22px
+  height 22px
+  border-radius 6px
+  border 1px solid rgba(127, 127, 127, 0.35)
+  cursor pointer
+  padding 0
+  flex-shrink 0
+  transition transform 0.12s ease, outline-color 0.12s ease
+  &:hover
+    transform scale(1.08)
+  &.is-on
+    outline 2px solid var(--primary)
+    outline-offset 1px
+
+.sftp-meta-color-picker
+  margin-bottom 12px
+  padding 12px
+  border-radius 12px
+  background rgba(255, 255, 255, 0.04)
+  border 1px solid rgba(127, 127, 127, 0.14)
+
+.sftp-meta-color-main
+  display flex
+  gap 12px
+  align-items stretch
+
+.sftp-meta-color-swatch-input
+  position relative
+  width 56px
+  height 56px
+  flex-shrink 0
+  border-radius 12px
+  overflow hidden
+  cursor pointer
+  border 1px solid rgba(127, 127, 127, 0.28)
+  background repeating-conic-gradient(#555 0% 25%, #333 0% 50%) 50% / 12px 12px
+  .sftp-meta-color-preview
+    display block
+    width 100%
+    height 100%
+  input[type='color']
+    position absolute
+    inset 0
+    opacity 0
+    cursor pointer
+    border none
+    padding 0
+    width 100%
+    height 100%
+
+.sftp-meta-color-fields
+  flex 1
+  min-width 0
+  display flex
+  flex-direction column
+  gap 8px
+  justify-content center
+
+.sftp-meta-color-field-row
+  display flex
+  align-items center
+  gap 8px
+
+.sftp-meta-color-field-label
+  width 32px
+  flex-shrink 0
+  font-size 12px
+  opacity 0.55
+
+.sftp-meta-color-hex-input
+  flex 1
+  min-width 0
+
+.sftp-meta-color-rgb-group
+  flex 1
+  min-width 0
+  display flex
+  gap 6px
+  .ant-input-number
+    flex 1
+    width auto !important
+    min-width 0
+
+.sftp-meta-color-actions
+  display flex
+  gap 8px
+  margin-top 12px
+  .sftp-meta-color-action-btn
+    flex 1
+    height 32px
+    border-radius 999px !important
+    font-size 12px
+
+.sftp-meta-color-swatches
+  display flex
+  flex-wrap wrap
+  gap 8px
+  margin-top 12px
+  padding-top 12px
+  border-top 1px solid rgba(127, 127, 127, 0.12)
+
+.sftp-meta-random-color-btn
+  border-radius 999px !important
+  font-size 12px
+
+.sftp-meta-filter-wrap
+  border-bottom 1px solid rgba(127, 127, 127, 0.14)
+  background rgba(255, 255, 255, 0.03)
+  flex-shrink 0
+
+.sftp-meta-filter-row
+  display flex
+  align-items center
+  gap 8px
+  min-width 0
+
+.sftp-meta-filter-bar
+  display flex
+  align-items center
+  flex-wrap nowrap
+  gap 8px
+  padding 6px 10px
+  font-size 12px
+  flex 1
+  min-width 0
+  .sftp-meta-filter-icon
+    flex-shrink 0
+    opacity 0.5
+  .sftp-meta-filter-name
+    width 112px
+    flex 0 0 auto
+  .sftp-meta-filter-note
+    width 112px
+    flex 0 0 auto
+  .sftp-meta-filter-color
+    width 100px
+    flex 0 0 auto
+  .sftp-meta-filter-field
+    width 120px
+    flex 0 0 auto
+  .sftp-meta-filter-tag
+    width 108px
+    flex-shrink 0
+  .sftp-meta-filter-smart
+    width 120px
+    flex-shrink 0
+  .sftp-meta-filter-pin
+    flex-shrink 0
+    white-space nowrap
+    margin-inline-end 0
+
+.sftp-meta-filter-bar-split
+  min-height 36px
+
+.sftp-meta-filter-bar-scroll
+  overflow-x auto
+  overflow-y hidden
+  cursor grab
+  // 暗色主题滚动条（覆盖系统默认白条）
+  scrollbar-width thin
+  scrollbar-color var(--primary) rgba(0, 0, 0, 0.28)
+  &.is-dragging
+    cursor grabbing
+    user-select none
+  &::-webkit-scrollbar
+    height 8px !important
+    width 8px !important
+    background transparent !important
+  &::-webkit-scrollbar-track
+    background rgba(0, 0, 0, 0.28) !important
+    border-radius 4px
+  &::-webkit-scrollbar-thumb
+    background-color var(--primary) !important
+    border-radius 4px
+    border 1px solid rgba(0, 0, 0, 0.2)
+  &::-webkit-scrollbar-corner
+    background transparent !important
+
+.sftp-meta-weight-input
+  width 160px !important
+
+.sftp-meta-color-cell.is-dot-only
+  .sftp-meta-color-dot
+    width 14px
+    height 14px
+
+
+.sftp-meta-pin-rail
+  display flex
+  align-items center
+  flex-wrap wrap
+  gap 4px
+  padding 2px 8px 4px
+  border-bottom 1px solid rgba(127, 127, 127, 0.12)
+  flex-shrink 0
+  .sftp-meta-pin-rail-label
+    font-size 11px
+    opacity 0.6
+    margin-right 4px
+  .sftp-meta-pin-item
+    max-width 140px
+    display inline-flex
+    align-items center
+    gap 4px
+    padding 0 6px
+    height 24px
+  .sftp-meta-pin-emoji
+    flex-shrink 0
+
+.sftp-row-index-col
+  .sftp-header-item
+    text-align center
+    opacity 0.65
+    font-size 12px
+
+.sftp-row-index
+  text-align center
+  opacity 0.55
+  font-size 12px
+  font-variant-numeric tabular-nums
+  color var(--text)
+  user-select none
+
+.sftp-file-preview-meta
+  font-size 12px
+  opacity 0.7
+  margin-bottom 8px
+  display flex
+  align-items center
+  gap 8px
+  .sftp-file-preview-kind
+    margin-left auto
+    padding 0 6px
+    border-radius 3px
+    background rgba(22, 119, 255, 0.15)
+    color #1677ff
+    font-size 11px
+
+.sftp-file-preview-error
+  color #ff4d4f
+  padding 12px 0
+
+.sftp-file-preview-body
+  margin 0
+  max-height 60vh
+  overflow auto
+  padding 12px
+  border-radius 6px
+  background rgba(127, 127, 127, 0.08)
+  font-family ui-monospace, SFMono-Regular, Menlo, Consolas, monospace
+  font-size 12px
+  line-height 1.55
+  white-space pre-wrap
+  word-break break-word
+
+.sftp-file-preview-image-wrap
+  display flex
+  align-items center
+  justify-content center
+  max-height 65vh
+  overflow auto
+  padding 8px
+  border-radius 6px
+  background rgba(127, 127, 127, 0.08)
+
+.sftp-file-preview-image
+  max-width 100%
+  max-height 62vh
+  object-fit contain
+  display block
+
+.sftp-file-preview-markdown
+  max-height 60vh
+  overflow auto
+  padding 12px 16px
+  border-radius 6px
+  background rgba(127, 127, 127, 0.08)
+  line-height 1.6
+  h1, h2, h3
+    margin-top 0.6em
+  pre
+    padding 8px
+    border-radius 4px
+    background rgba(0, 0, 0, 0.25)
+    overflow auto
+  code
+    font-family ui-monospace, SFMono-Regular, Menlo, Consolas, monospace
+    font-size 12px
+
+.sftp-file-preview-html
+  width 100%
+  height 60vh
+  border 1px solid rgba(127, 127, 127, 0.25)
+  border-radius 6px
+  background #fff
+
+.sftp-office-preview
+  min-height 120px
+
+.sftp-office-preview-host
+  max-height 65vh
+  overflow auto
+  padding 8px
+  border-radius 6px
+  background rgba(255, 255, 255, 0.96)
+  color #222
+  // docx-preview / excel / pptx 多为浅色排版
+  .docx-wrapper
+  .docx
+    background #fff
+  table
+    font-size 12px
+
+.sftp-office-preview-tip
+  margin 12px 0 4px
+  font-size 12px
+  opacity 0.65
+  text-align center
+
+.sftp-pdf-pages
+  display flex
+  flex-direction column
+  align-items center
+  gap 12px
+
+.sftp-pdf-page
+  max-width 100%
+  height auto
+  box-shadow 0 1px 4px rgba(0, 0, 0, 0.18)
+
+.sftp-csv-table-wrap
+  overflow auto
+  max-height 62vh
+  border 1px solid rgba(0, 0, 0, 0.12)
+  border-radius 6px
+
+.sftp-csv-table
+  border-collapse collapse
+  width max-content
+  min-width 100%
+  font-size 12px
+  line-height 1.4
+  th, td
+    border 1px solid rgba(0, 0, 0, 0.12)
+    padding 4px 8px
+    white-space nowrap
+    max-width 280px
+    overflow hidden
+    text-overflow ellipsis
+  thead th
+    position sticky
+    top 0
+    z-index 1
+    background #f0f5ff
+    font-weight 600
+  tbody tr:nth-child(even) td
+    background #fafafa
+  tbody tr:hover td
+    background #e6f4ff
+  .sftp-csv-idx
+    position sticky
+    left 0
+    z-index 2
+    background #f5f5f5
+    color rgba(0, 0, 0, 0.45)
+    text-align right
+    min-width 40px
+  thead .sftp-csv-idx
+    z-index 3
+    background #e6efff
+
+.sftp-media-preview
+  display flex
+  flex-direction column
+  gap 10px
+
+.sftp-media-title
+  font-size 13px
+  opacity 0.8
+
+.sftp-media-wave
+  width 100%
+  height 96px
+  border-radius 8px
+  cursor pointer
+  display block
+
+.sftp-media-wave-tip
+  font-size 11px
+  opacity 0.55
+
+.sftp-media-video-el
+  width 100%
+  max-height 52vh
+  background #000
+  border-radius 8px
+  cursor pointer
+
+.sftp-media-controls
+  display flex
+  flex-direction column
+  gap 4px
+
+.sftp-media-slider
+  margin 0 4px !important
+
+.sftp-media-time
+  font-variant-numeric tabular-nums
+  font-size 12px
+  opacity 0.75
+
+.sftp-meta-editor
+  .sftp-meta-label
+    font-size 12px
+    opacity 0.75
+    margin-bottom 6px
+    margin-top 4px
+  .sftp-meta-bind-path
+    opacity 0.5
+    margin-bottom 14px
+    word-break break-all
+    font-size 11px
+    padding 6px 10px
+    border-radius 8px
+    background rgba(255, 255, 255, 0.04)
+    border 1px solid rgba(127, 127, 127, 0.12)
+
+.sftp-meta-note-tip
+  margin 0
+  max-width 320px
+  white-space pre-wrap
+  word-break break-word
+  font-size 12px
+
+.sftp-tree-name
+  .sftp-meta-badges
+    max-width 36%
+
+.sftp-thumb
+  display inline-flex
+  align-items center
+  justify-content center
+  border-radius 4px
+  overflow hidden
+  vertical-align middle
+  flex-shrink 0
+  background rgba(127, 127, 127, 0.12)
+
+.sftp-thumb-tile
+  display inline-flex
+  align-items center
+  justify-content center
+  border-radius 4px
+  color #fff
+  font-weight 700
+  letter-spacing 0.02em
+  vertical-align middle
+  flex-shrink 0
+  line-height 1
+  user-select none
+
+.sftp-custom-svg-icon
+  object-fit contain
+  vertical-align middle
+
+.sftp-meta-manage-swatch-btn
+  padding-left 0 !important
+
+.sftp-visual-hint
+  font-size 12px
+  opacity 0.65
+  margin-bottom 8px
+
+.sftp-visual-swatch-item
+  display inline-flex
+  align-items center
+  gap 2px
+
+.sftp-visual-pack-tabs
+  display flex
+  flex-wrap wrap
+  gap 6px
+  margin-bottom 10px
+
+.sftp-visual-pack-tab
+  border 1px solid rgba(127, 127, 127, 0.28)
+  background transparent
+  color var(--text)
+  border-radius 6px
+  padding 2px 8px
+  cursor pointer
+  &.is-on
+    border-color var(--primary)
+    color var(--primary)
+
+.sftp-visual-icon-grid
+  display flex
+  flex-wrap wrap
+  gap 10px
+  max-height 360px
+  overflow auto
+
+.sftp-visual-icon-card
+  width 88px
+  padding 6px
+  border 1px solid rgba(127, 127, 127, 0.2)
+  border-radius 8px
+  text-align center
+  img
+    width 40px
+    height 40px
+    object-fit contain
+  .elli
+    font-size 11px
+    margin 4px 0
+
+.sftp-visual-map-block
+  margin-bottom 14px
+  padding-bottom 10px
+  border-bottom 1px solid rgba(127, 127, 127, 0.12)
+
+.sftp-visual-chip-row
+  display flex
+  flex-wrap wrap
+  gap 6px
+  margin-top 8px
+
+.sftp-visual-chip
+  display inline-flex
+  align-items center
+  gap 4px
+  padding 2px 6px
+  border-radius 6px
+  background rgba(127, 127, 127, 0.12)
+  font-size 12px
+  &.is-pin
+    outline 1px solid var(--primary)
+  &.is-path
+    max-width 100%
+
+.sftp-visual-empty-ico
+  opacity 0.4
+  margin-right 4px

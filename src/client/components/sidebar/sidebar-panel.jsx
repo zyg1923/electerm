@@ -2,7 +2,7 @@
  * bookmark select
  */
 
-import { memo, useState } from 'react'
+import { memo, useEffect, useState } from 'react'
 import BookmarkWrap from './bookmark'
 import History from './history'
 import { Tabs, Tooltip } from 'antd'
@@ -23,6 +23,10 @@ export default memo(function SidebarPanel (props) {
   const { sidebarPanelTab, pinned } = props
   const { store } = window
   const [openSelectModal, setOpenSelectModal] = useState(false)
+  const [historyMounted, setHistoryMounted] = useState(sidebarPanelTab === 'history')
+  useEffect(() => {
+    if (sidebarPanelTab === 'history') setHistoryMounted(true)
+  }, [sidebarPanelTab])
   const prps = {
     className: 'font16 mg1x mg2l pointer iblock control-icon'
   }
@@ -115,11 +119,24 @@ export default memo(function SidebarPanel (props) {
           <Tabs {...tabsProps} />
         </div>
       </div>
-      {
-        sidebarPanelTab === 'bookmarks'
-          ? <BookmarkWrap {...props} />
-          : <History store={store} />
-      }
+      <div
+        className='sidebar-panel-body-bookmarks'
+        style={sidebarPanelTab === 'bookmarks' ? undefined : { display: 'none' }}
+        aria-hidden={sidebarPanelTab !== 'bookmarks' || undefined}
+      >
+        <BookmarkWrap {...props} />
+      </div>
+      {historyMounted
+        ? (
+          <div
+            className='sidebar-panel-body-history'
+            style={sidebarPanelTab === 'history' ? undefined : { display: 'none' }}
+            aria-hidden={sidebarPanelTab !== 'history' || undefined}
+          >
+            <History store={store} />
+          </div>
+          )
+        : null}
       <MultiSelectModal
         open={openSelectModal}
         onClose={() => setOpenSelectModal(false)}

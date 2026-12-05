@@ -1,4 +1,5 @@
 import { memo } from 'react'
+import { Dropdown } from 'antd'
 import TreeExpander from './tree-expander'
 import TreeListItem from './tree-list-item'
 import TreeItemOp from './tree-item-op'
@@ -34,7 +35,8 @@ function TreeListRow (props) {
     onDragEnter,
     onDragLeave,
     onDragOver,
-    isHidden
+    isHidden,
+    getBookmarkContextMenu
   } = props
   const { item, isGroup, parentId, depth } = row
   const groupHasChildren = Boolean(
@@ -69,8 +71,25 @@ function TreeListRow (props) {
     keyword
   }
 
+  const op = (
+    <TreeItemOp
+      item={item}
+      isGroup={isGroup}
+      staticList={staticList}
+      del={del}
+      openAll={openAll}
+      openMoveModal={openMoveModal}
+      editItem={editItem}
+      addSubCat={addSubCat}
+      duplicateItem={duplicateItem}
+    />
+  )
+
   if (!isGroup) {
-    return (
+    const menu = typeof getBookmarkContextMenu === 'function'
+      ? getBookmarkContextMenu(item)
+      : null
+    const rowInner = (
       <div
         className={`tree-list-row${isHidden ? ' is-hidden' : ''}`}
         style={{ paddingLeft: depth * treeLevelIndent }}
@@ -79,18 +98,20 @@ function TreeListRow (props) {
         onDoubleClick={onDoubleClick}
       >
         <TreeListItem {...itemProps} />
-        <TreeItemOp
-          item={item}
-          isGroup={isGroup}
-          staticList={staticList}
-          del={del}
-          openAll={openAll}
-          openMoveModal={openMoveModal}
-          editItem={editItem}
-          addSubCat={addSubCat}
-          duplicateItem={duplicateItem}
-        />
+        {op}
       </div>
+    )
+    if (!menu?.items?.length) {
+      return rowInner
+    }
+    return (
+      <Dropdown
+        menu={menu}
+        trigger={['contextMenu']}
+        destroyOnHidden
+      >
+        {rowInner}
+      </Dropdown>
     )
   }
 
@@ -109,17 +130,7 @@ function TreeListRow (props) {
           onUnExpand={handleUnExpand}
         />
         <TreeListItem {...itemProps} />
-        <TreeItemOp
-          item={item}
-          isGroup={isGroup}
-          staticList={staticList}
-          del={del}
-          openAll={openAll}
-          openMoveModal={openMoveModal}
-          editItem={editItem}
-          addSubCat={addSubCat}
-          duplicateItem={duplicateItem}
-        />
+        {op}
       </div>
     </div>
   )

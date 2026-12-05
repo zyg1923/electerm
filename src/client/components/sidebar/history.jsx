@@ -4,7 +4,7 @@
 
 import React, { useState, useEffect } from 'react'
 import { auto } from 'manate/react'
-import { UnorderedListOutlined } from '@ant-design/icons'
+import { DeleteOutlined } from '@ant-design/icons'
 import SwitchLabel from '../common/switch'
 import HistoryItem from './history-item'
 import { getItemJSON, setItemJSON } from '../../common/safe-local-storage.js'
@@ -22,6 +22,33 @@ export default auto(function HistoryPanel (props) {
   useEffect(() => {
     setItemJSON(SORT_BY_FREQ_KEY, sortByFrequency)
   }, [sortByFrequency])
+
+  // One-shot persist: collapse legacy duplicates (e.g. JMS uuid usernames).
+  useEffect(() => {
+    if (store.config.disableConnectionHistory) return
+    const raw = store.history || []
+    const withTab = raw.filter(h => h?.tab)
+    if (!withTab.length) return
+    const map = new Map()
+    for (const item of withTab) {
+      const key = historyIdentity(item.tab)
+      const prev = map.get(key)
+      if (!prev) {
+        map.set(key, { ...item })
+        continue
+      }
+      const nextCount = (prev.count || 0) + (item.count || 0)
+      if ((item.time || 0) >= (prev.time || 0)) {
+        map.set(key, { ...item, count: nextCount })
+      } else {
+        prev.count = nextCount
+      }
+    }
+    const next = [...map.values()]
+    if (next.length < withTab.length) {
+      store.history = next
+    }
+  }, [])
 
   const {
     history
@@ -45,11 +72,15 @@ export default auto(function HistoryPanel (props) {
       const prev = map.get(key)
       if (!prev) {
         map.set(key, titled)
+        continue
+      }
+      // Same link (host:port) → keep the newest login, merge frequency counts.
+      const nextCount = (prev.count || 0) + (item.count || 0)
+      if ((item.time || 0) >= (prev.time || 0)) {
+        titled.count = nextCount
+        map.set(key, titled)
       } else {
-        prev.count = (prev.count || 0) + (item.count || 0)
-        if ((item.time || 0) > (prev.time || 0)) {
-          prev.time = item.time
-        }
+        prev.count = nextCount
       }
     }
     arr = [...map.values()]
@@ -80,7 +111,7 @@ export default auto(function HistoryPanel (props) {
             label={e('sortByFrequency')}
           />
         </div>
-        <UnorderedListOutlined
+        <DeleteOutlined
           {...clearIconProps}
         />
       </div>

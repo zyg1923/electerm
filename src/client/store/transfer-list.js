@@ -100,6 +100,10 @@ export default Store => {
     const transferBatch = uid()
     const nextItems = items.map(t => {
       t.transferBatch = transferBatch
+      // Default single-thread; multi-thread via transfer-queue context menu
+      if (!(Number(t.desiredConcurrency) > 0)) {
+        t.desiredConcurrency = 1
+      }
       return ensureTransferNames(t)
     })
 

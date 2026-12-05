@@ -13,8 +13,6 @@ const {
 } = require('./deep-link')
 const { handleSingleInstance } = require('./single-instance')
 const { setupCrashReporter, setupCommandLineSwitches } = require('./crash-reporter')
-const { showWindow } = require('./tray')
-
 let conf = {}
 
 setupCrashReporter()
@@ -56,21 +54,31 @@ exports.createApp = async function () {
     app.requestSingleInstanceLock()
   }
 
-  app.on('second-instance', (event, commandLine) => {
-    const newWindowFlag = commandLine.includes('--new-window')
-    if (newWindowFlag) {
-      createWindow(conf)
-      return
-    }
+  async function focusOrCreateMainWindow () {
     const win = globalState.get('win')
-    if (win) {
+    if (win && !win.isDestroyed()) {
       if (win.isMinimized()) {
         win.restore()
       }
       win.setSkipTaskbar(false)
       win.show()
       win.focus()
+      return
     }
+    // Window gone but process still alive (common after quit race) — recreate
+    if (!conf || !Object.keys(conf).length) {
+      conf = await getDbConfig()
+    }
+    await createWindow(conf)
+  }
+
+  app.on('second-instance', (event, commandLine) => {
+    const newWindowFlag = commandLine.includes('--new-window')
+    if (newWindowFlag) {
+      createWindow(conf)
+      return
+    }
+    focusOrCreateMainWindow()
   })
   app.whenReady().then(async () => {
     conf = await getDbConfig()
@@ -87,12 +95,7 @@ exports.createApp = async function () {
   app.on('activate', () => {
     // On macOS it's common to re-create a window in the app when the
     // dock icon is clicked and there are no other windows open.
-    const win = globalState.get('win')
-    if (win) {
-      showWindow()
-      return
-    }
-    app.once('ready', () => createWindow(conf))
+    focusOrCreateMainWindow()
   })
   return app
 }

@@ -29,7 +29,7 @@ function showDueRemind (row) {
   notification.warning({
     title: row.title || '定时提醒',
     duration: 0,
-    placement: 'bottom-left',
+    placement: 'bottom-right',
     key,
     description: (
       <div>

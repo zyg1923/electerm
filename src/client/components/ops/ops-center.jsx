@@ -2,7 +2,7 @@
  * Ops Center main modal — full module hub
  */
 
-import { lazy, Suspense, useEffect } from 'react'
+import { lazy, Suspense, useEffect, useRef } from 'react'
 import { Tabs, Spin, Button } from 'antd'
 import { auto } from 'manate/react'
 import { ot } from './ops-i18n'
@@ -42,28 +42,41 @@ function defaultLayout () {
 
 function OpsTabs () {
   const store = window.store
-  const items = [
-    { key: 'commands', label: '快捷命令', children: <CommandCenterPanel /> },
-    { key: 'lightCode', label: '轻代码/编排', children: <LightCodePanel /> },
-    { key: 'diary', label: '运维日志', children: <DiaryPanel /> },
-    { key: 'editor', label: '文件编辑', children: <FileEditorPanel request={store.opsFileEditRequest} /> },
-    { key: 'status', label: '机器状态', children: <MachineStatusPanel /> },
-    { key: 'docker', label: ot('docker'), children: <DockerPanel /> },
-    { key: 'distribute', label: ot('distribute'), children: <DistributePanel /> },
-    { key: 'rolling', label: ot('rollingExec'), children: <RollingPanel /> },
-    { key: 'relay', label: ot('relayTransfer'), children: <RelayPanel /> },
-    { key: 'configDiff', label: ot('configDiff'), children: <ConfigDiffPanel /> },
-    { key: 'wizards', label: '小白向导', children: <WizardsPanel /> },
-    { key: 'tools', label: '运维工具', children: <ToolsPanel /> },
-    { key: 'cron', label: ot('cron'), children: <CronPanel /> },
-    { key: 'approval', label: ot('approval'), children: <ApprovalPanel /> },
-    { key: 'cache', label: '缓存', children: <CachePanel /> },
-    { key: 'history', label: ot('history'), children: <HistoryPanel /> }
+  const active = store.opsCenterTab || 'commands'
+  // Only mount tabs the user has opened; keep them for smooth re-switch.
+  // Building every panel's children on each render made ops center feel sticky.
+  const visitedRef = useRef(new Set([active]))
+  visitedRef.current.add(active)
+
+  const defs = [
+    { key: 'commands', label: '快捷命令', node: <CommandCenterPanel /> },
+    { key: 'lightCode', label: '轻代码/编排', node: <LightCodePanel /> },
+    { key: 'diary', label: '运维日志', node: <DiaryPanel /> },
+    { key: 'editor', label: '文件编辑', node: <FileEditorPanel request={store.opsFileEditRequest} /> },
+    { key: 'status', label: '机器状态', node: <MachineStatusPanel /> },
+    { key: 'docker', label: ot('docker'), node: <DockerPanel /> },
+    { key: 'distribute', label: ot('distribute'), node: <DistributePanel /> },
+    { key: 'rolling', label: ot('rollingExec'), node: <RollingPanel /> },
+    { key: 'relay', label: ot('relayTransfer'), node: <RelayPanel /> },
+    { key: 'configDiff', label: ot('configDiff'), node: <ConfigDiffPanel /> },
+    { key: 'wizards', label: '小白向导', node: <WizardsPanel /> },
+    { key: 'tools', label: '运维工具', node: <ToolsPanel /> },
+    { key: 'cron', label: ot('cron'), node: <CronPanel /> },
+    { key: 'approval', label: ot('approval'), node: <ApprovalPanel /> },
+    { key: 'cache', label: '缓存', node: <CachePanel /> },
+    { key: 'history', label: ot('history'), node: <HistoryPanel /> }
   ]
+
+  const items = defs.map(d => ({
+    key: d.key,
+    label: d.label,
+    children: visitedRef.current.has(d.key) ? d.node : null
+  }))
+
   return (
     <Suspense fallback={<div className='aligncenter pd3'><Spin /></div>}>
       <Tabs
-        activeKey={store.opsCenterTab || 'commands'}
+        activeKey={active}
         onChange={key => store.setOpsCenterTab(key)}
         items={items}
         tabPosition='top'

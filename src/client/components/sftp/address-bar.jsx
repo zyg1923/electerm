@@ -1,10 +1,11 @@
 import React, { useRef, useEffect, useState } from 'react'
 import {
   ArrowUpOutlined,
+  ArrowLeftOutlined,
+  ArrowRightOutlined,
   EyeInvisibleFilled,
   EyeFilled,
   ReloadOutlined,
-  ArrowRightOutlined,
   LoadingOutlined,
   HomeOutlined,
   PlusOutlined,
@@ -85,8 +86,34 @@ function AddressPrefixIcons (props) {
     type,
     updateKeyword: props.updateKeyword
   }
+  const backCls = classnames('mg1r sftp-nav-btn', {
+    disabled: !props.canNavBack
+  })
+  const forwardCls = classnames('mg1r sftp-nav-btn', {
+    disabled: !props.canNavForward
+  })
   return (
     <>
+      <Tooltip
+        title='后退（鼠标侧键）'
+        placement='topLeft'
+        arrow={{ pointAtCenter: true }}
+      >
+        <ArrowLeftOutlined
+          className={backCls}
+          onClick={() => props.canNavBack && props.navBack?.(type)}
+        />
+      </Tooltip>
+      <Tooltip
+        title='前进（鼠标侧键）'
+        placement='topLeft'
+        arrow={{ pointAtCenter: true }}
+      >
+        <ArrowRightOutlined
+          className={forwardCls}
+          onClick={() => props.canNavForward && props.navForward?.(type)}
+        />
+      </Tooltip>
       <Tooltip
         title={title}
         placement='topLeft'

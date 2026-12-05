@@ -656,25 +656,54 @@ class Transfer {
   }
 
   kill = () => {
-    if (this.src && this.srcHandle && this.src.close) {
-      this.src.close(this.srcHandle, log.error)
+    if (this._killed) {
+      return
     }
-    if (this.dst && this.dstHandle && this.dst.close) {
-      this.dst.close(this.dstHandle, log.error)
+    this._killed = true
+    // Clear pause timers so they cannot reopen reads after destroy
+    if (this.timers) {
+      Object.keys(this.timers).forEach(k => {
+        clearTimeout(this.timers[k])
+        this.timers[k] = null
+      })
+      this.timers = null
     }
+    const src = this.src
+    const dst = this.dst
+    const srcHandle = this.srcHandle
+    const dstHandle = this.dstHandle
+    // Close local/remote handles immediately — delayed close leaves Windows locks
+    if (src && srcHandle != null && typeof src.close === 'function') {
+      try {
+        src.close(srcHandle, () => {})
+      } catch (e) {
+        log.error(e)
+      }
+    }
+    if (dst && dstHandle != null && typeof dst.close === 'function') {
+      try {
+        dst.close(dstHandle, () => {})
+      } catch (e) {
+        log.error(e)
+      }
+    }
+    this.srcHandle = null
+    this.dstHandle = null
     if (this.ownsSftp && this.sftp) {
       this.closeOwnedSftp()
     }
     this.src = null
     this.dst = null
-    this.srcHandle = null
-    this.dstHandle = null
   }
 
   destroy = ({ silent = false } = {}) => {
     this.onDestroy = true
-    this.scpTransfer && this.scpTransfer.destroy && this.scpTransfer.destroy()
-    setTimeout(this.kill, 200)
+    this.pausing = false
+    try {
+      this.scpTransfer && this.scpTransfer.destroy && this.scpTransfer.destroy()
+    } catch (e) {}
+    // Close file handles now (not after 200ms) so folders can be deleted
+    this.kill()
     if (!silent && !this._notified && this.ws) {
       this.onError(new Error('连接已断开'))
     }
@@ -683,13 +712,6 @@ class Transfer {
         this.ws.close()
       } catch (e) {}
       this.ws = null
-    }
-    if (this.timers) {
-      Object.keys(this.timers).forEach(k => {
-        clearTimeout(this.timers[k])
-        this.timers[k] = null
-      })
-      this.timers = null
     }
   }
 

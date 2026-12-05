@@ -28,11 +28,71 @@ import TreeSearch from './tree-search'
 import VirtualTreeList from './virtual-tree-list'
 import { buildVisibleTreeRows } from './tree-list-rows'
 import { getRandomDefaultColor } from '../../common/rand-hex-color.js'
+import { refsStatic, closeAddMenus } from '../common/ref'
+import { copy as copyToClipboard } from '../../common/clipboard'
 import {
   treeEditorRowHeight,
   treeLevelIndent,
   treeRowHeight
 } from './tree-list-layout'
+
+const e = window.translate
+
+function decPass (str) {
+  if (typeof str !== 'string') return str
+  return str.split('').map((s, i) => {
+    return String.fromCharCode((s.charCodeAt(0) - i - 1 + 65536) % 65536)
+  }).join('')
+}
+
+function resolveBookmarkPassword (item) {
+  if (!item) return ''
+  if (!item.password) return ''
+  if (item.passwordEncrypted) {
+    return decPass(item.password)
+  }
+  return item.password
+}
+
+function buildSshInfoText (item, { withPassword = false } = {}) {
+  if (!item) return ''
+  const host = item.host || ''
+  const port = item.port || 22
+  const user = item.username || ''
+  const title = item.title || ''
+  const desc = item.description || ''
+  const password = withPassword ? resolveBookmarkPassword(item) : ''
+  if (!host && !item.path && !item.url) {
+    return [title, password && `password: ${password}`, desc].filter(Boolean).join('\n')
+  }
+  if (item.url) {
+    return [title, item.url, password && `password: ${password}`, desc].filter(Boolean).join('\n')
+  }
+  if (item.path && !host) {
+    return [title, item.path, password && `password: ${password}`, desc].filter(Boolean).join('\n')
+  }
+  const endpoint = user
+    ? `${user}@${host}:${port}`
+    : `${host}:${port}`
+  const endpointWithPass = password
+    ? (user
+        ? `${user}:${password}@${host}:${port}`
+        : `${password}@${host}:${port}`)
+    : endpoint
+  const cmd = Number(port) === 22
+    ? (user ? `ssh ${user}@${host}` : `ssh ${host}`)
+    : (user ? `ssh -p ${port} ${user}@${host}` : `ssh -p ${port} ${host}`)
+  if (withPassword && password) {
+    return [
+      title,
+      endpointWithPass,
+      `password: ${password}`,
+      cmd,
+      desc
+    ].filter(Boolean).join('\n')
+  }
+  return [title, endpoint, cmd, desc].filter(Boolean).join('\n')
+}
 
 export default class ItemListTree extends Component {
   constructor (props) {
@@ -119,9 +179,62 @@ export default class ItemListTree extends Component {
   }
 
   handleKeyDown = (e) => {
+    if (e.key === 'F2') {
+      e.preventDefault()
+      e.stopPropagation()
+      this.handleF2Rename(e)
+      return
+    }
     const { keyword } = this.state
     if (!keyword) return
     this.handleVirtualTreeKeyDown(e)
+  }
+
+  /**
+   * F2: rename highlighted group (inline) or edit bookmark (settings form).
+   */
+  handleF2Rename = (e) => {
+    if (this.state.categoryId || this.state.showNewBookmarkGroupForm) {
+      return
+    }
+    const active = document.activeElement
+    const tag = (e?.target?.tagName || active?.tagName || '').toUpperCase()
+    // Ignore unrelated inputs; allow tree wrap / search within .tree-list
+    if (
+      tag === 'TEXTAREA' ||
+      (tag === 'INPUT' && !active?.closest?.('.tree-list'))
+    ) {
+      return
+    }
+    const { rows } = this.getVisibleTreeData()
+    const { searchSelectedRowKey } = this.state
+    const { activeItemId } = this.props
+    let row = null
+    if (searchSelectedRowKey) {
+      row = rows.find(r => r.key === searchSelectedRowKey)
+    }
+    if (!row && activeItemId) {
+      row = rows.find(r => r.item?.id === activeItemId)
+    }
+    if (!row && window.store?.settingItem?.id) {
+      const sid = window.store.settingItem.id
+      row = rows.find(r => r.item?.id === sid)
+    }
+    if (!row && window.store?.currentBookmarkGroupId) {
+      const gid = window.store.currentBookmarkGroupId
+      row = rows.find(r => r.isGroup && r.item?.id === gid)
+    }
+    if (!row?.item) {
+      return
+    }
+    this.editItem({ stopPropagation () {} }, row.item, !!row.isGroup)
+  }
+
+  onTreeListMouseDown = () => {
+    const el = this.listRef.current
+    if (el && document.activeElement !== el) {
+      el.focus({ preventScroll: true })
+    }
   }
 
   handleVirtualTreeKeyDown = (e) => {
@@ -395,23 +508,38 @@ export default class ItemListTree extends Component {
       store.storeAssign({
         currentBookmarkGroupId: id
       })
+      if (this.props.staticList && this.props.onHighlightItem) {
+        this.props.onHighlightItem(id)
+      }
       const func = this.props.expandedKeys.includes(id)
         ? this.onUnExpandKey
         : this.onExpandKey
       func({ id })
-    } else if (this.isBookmarkDoubleClick(id, e)) {
-      this.connectBookmarkById(id)
-    } else {
-      this._lastClickId = id
-      this._lastClickAt = Date.now()
-      if (this.props.staticList) {
-        if (this.props.onHighlightItem) {
-          this.props.onHighlightItem(id)
-        }
-      } else {
-        this.selectBookmarkById(id)
-      }
+      return
     }
+
+    // Double-click → quick connect (ssh / local / telnet / …)
+    if (e.detail >= 2 || this.isBookmarkDoubleClick(id, e)) {
+      clearTimeout(this._selectTimer)
+      this.connectBookmarkById(id)
+      return
+    }
+
+    this._lastClickId = id
+    this._lastClickAt = Date.now()
+    if (this.props.staticList) {
+      if (this.props.onHighlightItem) {
+        this.props.onHighlightItem(id)
+      }
+      return
+    }
+
+    // Settings tree: delay single-click "open edit form" so a double-click
+    // can connect without the form re-render swallowing the second click.
+    clearTimeout(this._selectTimer)
+    this._selectTimer = setTimeout(() => {
+      this.selectBookmarkById(id)
+    }, 280)
   }
 
   isBookmarkDoubleClick = (id, e) => {
@@ -429,31 +557,121 @@ export default class ItemListTree extends Component {
     this._connectingId = id
     this._lastClickId = ''
     this._lastClickAt = 0
+    clearTimeout(this._selectTimer)
     window.setTimeout(() => {
       if (this._connectingId === id) {
         this._connectingId = ''
       }
     }, 600)
+    // Prefer store API so every bookmark type (ssh/local/serial/rdp/…) opens.
+    if (typeof window.store.onSelectBookmark === 'function') {
+      window.store.onSelectBookmark(id)
+      if (!this.props.staticList) {
+        window.store.hideSettingModal()
+      } else {
+        if (!window.store.pinned) {
+          window.store.setOpenedSideBar('')
+        }
+        refsStatic.get('menu-btn')?.closeMenu?.()
+        closeAddMenus()
+      }
+      return
+    }
     if (this.props.staticList) {
       const bookmark = this.props.bookmarks.find(d => d.id === id)
       if (bookmark && this.props.onClickItem) {
         this.props.onClickItem(bookmark)
       }
-      return
     }
-    window.store.onSelectBookmark(id)
-    window.store.hideSettingModal()
   }
 
   onDoubleClick = (e) => {
     e.preventDefault()
     e.stopPropagation()
+    clearTimeout(this._selectTimer)
     const id = e.currentTarget.getAttribute('data-item-id')
     const isGroup = e.currentTarget.getAttribute('data-is-group') === 'true'
     if (isGroup || !id) {
       return
     }
     this.connectBookmarkById(id)
+  }
+
+  copyBookmarkSshInfo = (item, withPassword = false) => {
+    const text = buildSshInfoText(item, { withPassword })
+    if (!text) {
+      return
+    }
+    copyToClipboard(text)
+  }
+
+  getBookmarkContextMenu = (item) => {
+    if (!item || item.bookmarkIds) {
+      return { items: [] }
+    }
+    const label = (text) => (
+      <span className='bookmark-ctx-label'>{text}</span>
+    )
+    const hasConn = !!(item.host || item.url || item.path)
+    const password = resolveBookmarkPassword(item)
+    const items = [
+      {
+        key: 'copySshInfo',
+        label: label(hasConn ? '复制 SSH 信息' : `${e('copy')} ${e('title')}`),
+        onClick: () => this.copyBookmarkSshInfo(item, false)
+      }
+    ]
+    if (password) {
+      items.push({
+        key: 'copySshInfoWithPass',
+        label: label('复制 SSH 信息（含密码）'),
+        onClick: () => this.copyBookmarkSshInfo(item, true)
+      })
+    }
+    if (item.host) {
+      const user = item.username || ''
+      const host = item.host
+      const port = item.port || 22
+      const endpoint = user ? `${user}@${host}:${port}` : `${host}:${port}`
+      const cmd = Number(port) === 22
+        ? (user ? `ssh ${user}@${host}` : `ssh ${host}`)
+        : (user ? `ssh -p ${port} ${user}@${host}` : `ssh -p ${port} ${host}`)
+      items.push({
+        key: 'copySshCmd',
+        label: label('复制 SSH 命令'),
+        onClick: () => copyToClipboard(cmd)
+      })
+      if (password) {
+        const escaped = String(password).replace(/'/g, `'\"'\"'`)
+        const cmdWithPass = `sshpass -p '${escaped}' ${cmd}`
+        items.push({
+          key: 'copySshCmdWithPass',
+          label: label('复制 SSH 命令（含密码）'),
+          onClick: () => copyToClipboard(cmdWithPass)
+        })
+      }
+      items.push({
+        key: 'copyEndpoint',
+        label: label('复制 user@host'),
+        onClick: () => copyToClipboard(endpoint)
+      })
+      if (password) {
+        const endpointWithPass = user
+          ? `${user}:${password}@${host}:${port}`
+          : `${password}@${host}:${port}`
+        items.push({
+          key: 'copyEndpointWithPass',
+          label: label('复制 user@host（含密码）'),
+          onClick: () => copyToClipboard(endpointWithPass)
+        })
+      }
+    }
+    return {
+      items,
+      onClick: ({ domEvent }) => {
+        domEvent?.stopPropagation?.()
+      }
+    }
   }
 
   selectBookmarkById = (id) => {
@@ -822,7 +1040,8 @@ export default class ItemListTree extends Component {
             'onDrop',
             'onDragEnter',
             'onDragLeave',
-            'onDragOver'
+            'onDragOver',
+            'getBookmarkContextMenu'
           ]
         )}
         handleExpand={this.onExpandKey}
@@ -974,6 +1193,9 @@ export default class ItemListTree extends Component {
           className='item-list-wrap'
           style={listStyle}
           ref={this.listRef}
+          tabIndex={0}
+          onKeyDown={this.handleKeyDown}
+          onMouseDown={this.onTreeListMouseDown}
         >
           {this.renderVirtualTreeContent(rows, editor)}
           {this.renderEditorOverlay(editor)}

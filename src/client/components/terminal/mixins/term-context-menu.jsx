@@ -39,6 +39,7 @@ export const contextMenuMixin = {
     const copyShortcut = this.getShortcut('terminal_copy')
     const pasteShortcut = this.getShortcut('terminal_paste')
     const clearShortcut = this.getShortcut('terminal_clear')
+    const softClearShortcut = this.getShortcut('terminal_softClear')
     const searchShortcut = this.getShortcut('terminal_search')
     const selectAllShortcut = this.getShortcut('terminal_selectAll')
     const isSerial = this.props.tab?.type === connectionMap.serial
@@ -93,6 +94,12 @@ export const contextMenuMixin = {
         icon: <iconsMap.ReloadOutlined />,
         label: e('clear'),
         extra: clearShortcut
+      },
+      {
+        key: 'onSoftClear',
+        icon: <iconsMap.ReloadOutlined />,
+        label: '软清屏',
+        extra: softClearShortcut
       },
       {
         key: 'scrollToPrevClearMark',
@@ -622,6 +629,53 @@ export const contextMenuMixin = {
     }
   },
 
+  /**
+   * Soft clear: insert a CLEAR separator + history mark without sending
+   * clear/cls to the remote. Keeps interactive streams like `tail -f` alive.
+   * Viewport jumps so the bar is at the top and the live prompt is right
+   * under it (old history stays in scrollback above).
+   */
+  onSoftClear () {
+    if (!this.term) {
+      return
+    }
+    if (this.props.config.clearMarkEnabled === false) {
+      // Marks disabled: still give a visual break locally without remote clear.
+      try {
+        this.term.writeln('')
+        this.term.writeln('-------- soft clear --------')
+        this.term.writeln('')
+      } catch (e) {
+        // ignore
+      }
+      this.scrollSoftClearView()
+      return
+    }
+    this.pushClearSeparator()
+    // insertClearSeparator already scrolls the soft-clear view; do not
+    // scrollLivePrompt() — that jumps to bottom and undoes the clear.
+    this.term.focus()
+  },
+
+  /** Put the live prompt near the top of the viewport (soft-clear look). */
+  scrollSoftClearView () {
+    if (!this.term) {
+      return
+    }
+    try {
+      const buf = this.term.buffer?.active
+      if (buf && buf.type === 'normal') {
+        const absY = Math.max(0, buf.baseY + buf.cursorY)
+        this.term.scrollToLine(absY)
+      } else {
+        this.term.scrollToBottom()
+      }
+      this.term.focus()
+    } catch (e) {
+      this.scrollLivePrompt()
+    }
+  },
+
   bindClearHistoryWheel (term) {
     const el = term?.element
     if (!el) {
@@ -875,6 +929,11 @@ export const contextMenuMixin = {
   clearShortcut (e) {
     e.stopPropagation()
     this.onClear()
+  },
+
+  softClearShortcut (e) {
+    e.stopPropagation()
+    this.onSoftClear()
   },
 
   copyShortcut (e) {

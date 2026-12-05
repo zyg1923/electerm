@@ -34,7 +34,13 @@ import {
   DownloadOutlined,
   SwapOutlined,
   PushpinOutlined,
-  PushpinFilled
+  PushpinFilled,
+  EyeOutlined,
+  TagsOutlined,
+  BgColorsOutlined,
+  SmileOutlined,
+  FormOutlined,
+  PictureOutlined
 } from '@ant-design/icons'
 import IconHolder from './icon-holder'
 
@@ -72,5 +78,11 @@ export default {
   DownloadOutlined,
   SwapOutlined,
   PushpinOutlined,
-  PushpinFilled
+  PushpinFilled,
+  EyeOutlined,
+  TagsOutlined,
+  BgColorsOutlined,
+  SmileOutlined,
+  FormOutlined,
+  PictureOutlined
 }

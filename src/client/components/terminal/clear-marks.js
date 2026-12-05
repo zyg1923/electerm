@@ -49,8 +49,10 @@ function hexRgb (hex) {
 }
 
 /**
- * Paint a full-width colored bar just above the live prompt and return a
- * marker that tracks that line as the scrollback shifts.
+ * Paint a CLEAR bar just above the live prompt and scroll so the bar is at
+ * the top of the viewport with the prompt right under it. Do NOT insert a
+ * screenful of blank lines — that stretches the buffer / sidebar ("撑开").
+ * Old output remains in scrollback above the bar.
  */
 export function insertClearSeparator (term, label, color) {
   const bufferService = term?._core?._bufferService
@@ -60,6 +62,7 @@ export function insertClearSeparator (term, label, color) {
     return null
   }
   const cols = bufferService.cols || term.cols || 80
+  const rows = Math.max(2, term.rows || bufferService.rows || 24)
   if (buffer.lines.length >= buffer.lines.maxLength) {
     buffer.lines.trimStart(1)
     buffer.ybase = Math.max(0, buffer.ybase - 1)
@@ -97,28 +100,38 @@ export function insertClearSeparator (term, label, color) {
     line.setCellFromCodepoint(col, 32, 1, attr)
     col += 1
   }
-  const at = buffer.ybase
+  // Insert only the mark on the cursor row (prompt shifts down by 1).
+  const cursorAbs = Math.min(
+    buffer.lines.length,
+    buffer.ybase + (buffer.y || 0)
+  )
   try {
-    buffer.lines.splice(at, 0, line)
+    buffer.lines.splice(cursorAbs, 0, line)
   } catch (e) {
     return null
   }
-  buffer.ybase += 1
-  buffer.ydisp = buffer.ybase
+  // mark @ cursorAbs, prompt @ cursorAbs+1 → show mark at top, prompt under it
+  buffer.ybase = cursorAbs
+  buffer.y = 1
+  buffer.ydisp = cursorAbs
+  // Keep enough trailing lines for the viewport without stuffing history.
+  try {
+    while (buffer.lines.length < buffer.ybase + rows) {
+      buffer.lines.push(buffer.getBlankLine(blank))
+    }
+  } catch (e) {
+    // ignore — viewport may pad visually
+  }
   let marker = null
   try {
-    marker = term.registerMarker(-1 - (buffer.y || 0))
+    marker = term.registerMarker(-1)
   } catch (e) {
     marker = null
   }
   try {
-    // scrollToBottom() does nothing when ydisp is already ybase, so the
-    // scrollbar stays on the separator and later input keeps that line at
-    // the top. Sync the viewport onto the live prompt instead.
-    const y = buffer.ydisp
-    term._core?._viewport?._sync?.(y)
-    term._core?.scrollToBottom?.(true)
-    term.refresh(0, Math.max(0, term.rows - 1))
+    term.scrollToLine(cursorAbs)
+    term._core?._viewport?._sync?.(buffer.ydisp)
+    term.refresh(0, Math.max(0, rows - 1))
   } catch (e) {
     // ignore
   }

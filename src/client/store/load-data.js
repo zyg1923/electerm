@@ -3,7 +3,7 @@
  */
 
 import { dbNames, getData, fetchInitData } from '../common/db'
-import deepCopy from 'json-deep-copy'
+import toSimpleObj from '../common/to-simple-obj'
 import parseInt10 from '../common/parse-int10'
 import { infoTabs, statusMap, defaultEnvLang } from '../common/constants'
 import generate from '../common/id-with-stamp'
@@ -16,7 +16,7 @@ import initWatch from './watch'
 import { parseQuickConnect } from '../common/parse-quick-connect'
 import { isStandaloneOpsWindow } from '../common/standalone-ops'
 import { normalizeBookmarkGroups } from './bookmark-group'
-import { getItem, setItem } from '../common/safe-local-storage'
+import { getItem, setItem, migrateAndPurgeLegacyLocalStorage } from '../common/safe-local-storage'
 import { loadOpsUiConfigFromDisk } from '../components/ops/ops-ui-config'
 
 function getHost (argv, opts) {
@@ -275,7 +275,7 @@ export default (Store) => {
                 item.inited = false
               })
             }
-            refsStatic.add('oldState-' + name, deepCopy(dt))
+            refsStatic.add('oldState-' + name, toSimpleObj(dt) || [])
             if (name === 'bookmarks') {
               ext.bookmarksMap = new Map(
                 dt.filter(d => d && d.id).map(d => [d.id, d])
@@ -290,6 +290,10 @@ export default (Store) => {
       store.fixBookmarkGroups?.()
       try {
         loadOpsUiConfigFromDisk()
+      } catch (e) {}
+      try {
+        // Electron: 历史 localStorage 迁入 DB KV 后清空，避免再分裂两套配置
+        migrateAndPurgeLegacyLocalStorage()
       } catch (e) {}
       const standaloneOps = isStandaloneOpsWindow()
       // Standalone Ops window: no session bootstrap / full watchers — that used to

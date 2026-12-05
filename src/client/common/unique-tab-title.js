@@ -46,14 +46,23 @@ export function resolveHistoryTitle (tab) {
   return base || tab.title || ''
 }
 
+/**
+ * Dedupe key for connection history.
+ * Same host:port (or same url / local path) collapses to one entry even when
+ * username/password differ — keep the latest login in the UI/store.
+ */
 export function historyIdentity (tab = {}) {
+  const type = tab.type || ''
+  if (tab.url) {
+    return [type, 'url', String(tab.url)].join('\0')
+  }
+  if (!tab.host) {
+    return [type, 'local', tab.path || ''].join('\0')
+  }
   return [
-    tab.type || '',
-    tab.host || '',
-    tab.port || '',
-    tab.username || '',
-    tab.path || '',
-    tab.url || ''
+    type,
+    String(tab.host || ''),
+    String(tab.port || '')
   ].join('\0')
 }
 

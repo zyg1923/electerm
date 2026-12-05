@@ -3,6 +3,7 @@
  */
 const {
   readRemoteFile,
+  readRemoteFileAsBase64,
   writeRemoteFile
 } = require('./sftp-file')
 const { commonExtends } = require('./session-common.js')
@@ -1006,6 +1007,10 @@ class Sftp extends TerminalBase {
    */
   readFile (remotePath) {
     return readRemoteFile(this.sftp, remotePath)
+  }
+
+  readFileAsBase64 (remotePath) {
+    return readRemoteFileAsBase64(this.sftp, remotePath)
   }
 
   /**

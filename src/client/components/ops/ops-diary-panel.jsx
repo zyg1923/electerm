@@ -8,6 +8,7 @@ import {
   Button,
   Calendar,
   Checkbox,
+  Dropdown,
   Input,
   InputNumber,
   Modal,
@@ -17,8 +18,10 @@ import {
   Switch,
   Table,
   Tag,
+  Tooltip,
   message
 } from 'antd'
+import { DownOutlined, QuestionCircleOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import 'dayjs/locale/zh-cn'
 import { calendarLocaleSunday, ensureSundayWeekStart } from './ops-week-locale'
@@ -27,7 +30,7 @@ import { notification } from '../common/notification'
 import CustomModal from '../common/modal'
 import { copy } from '../../common/clipboard'
 import { EnhancedInput, EnhancedTextArea } from './input-tools'
-import { OpsDatePicker, OpsRangePicker } from './ops-date-picker'
+import { OpsDatePicker, OpsOtDateTimePicker, OpsRangePicker } from './ops-date-picker'
 import { refsStatic } from '../common/ref'
 import {
   enrichDateMeta,
@@ -57,6 +60,7 @@ import {
 import {
   SCHEDULE_MODES,
   PERIOD_TYPES,
+  entryIsUnapprovedOt,
   getBigSmallWeekKind,
   getScheduleRestInfo,
   getScheduleSettings,
@@ -83,6 +87,7 @@ import {
   filterDiaryEntries,
   filterDiaryEvents,
   getPrevDayBusinessTrip,
+  hasDiaryUploadableContent,
   listDiaryEntries,
   listDiaryEvents,
   migrateDiaryEntriesIfNeeded,
@@ -113,13 +118,17 @@ import {
   saveLastDeptHead,
   submitLeaveApproval,
   submitOvertimeApproval,
-  workDurationHours
+  workDurationHours,
+  addWorkHours,
+  addHoursToDateTime,
+  lunchOverlapHours
 } from './ops-workbench-approval'
 import {
   buildImportPlan,
   downloadBlob,
   exportDiaryBlob,
   exportDiaryTemplate,
+  getDiaryImportFields,
   parseDiaryFile
 } from './ops-diary-io'
 import {
@@ -150,11 +159,14 @@ import {
   setLastProjectId,
   upsertDiaryProject
 } from './ops-diary-projects'
+import { getItemJSON, setItemJSON } from '../../common/safe-local-storage'
 
 ensureSundayWeekStart()
 dayjs.locale('zh-cn')
 
 const EVENT_REMIND_KEY = 'ops-diary-event-remind'
+/** 加班时长 ↔ 审批起止/时长 是否自动联动（持久化） */
+const OT_AUTO_ADJUST_KEY = 'ops-diary-ot-auto-adjust'
 const EVENT_MUTE_MS = 24 * 60 * 60 * 1000
 
 const CHECKIN_HOUR_OPTIONS = Array.from({ length: 24 }, (_, i) => ({
@@ -228,6 +240,25 @@ function DiaryPanelInner () {
   /** Editable overtime approval draft (defaults filled, user can change) */
   const [otForm, setOtForm] = useState(null)
   const otFormDirtyRef = useRef(false)
+  const otFormRef = useRef(null)
+  otFormRef.current = otForm
+  /** 自动调整：加班小时 ↔ 起止/审批时长联动；关掉后互不影响 */
+  const [otAutoAdjust, setOtAutoAdjust] = useState(() => {
+    const v = getItemJSON(OT_AUTO_ADJUST_KEY, true)
+    return v !== false
+  })
+  const otAutoAdjustRef = useRef(otAutoAdjust)
+  otAutoAdjustRef.current = otAutoAdjust
+  /**
+   * 改起止后，InputNumber（时长/加班小时/工时）会回放旧值。
+   * 用「待吞掉的回声值」一次性忽略，不靠短窗口赌时机。
+   */
+  const otEchoIgnoreRef = useRef({
+    hours: null,
+    duration: null,
+    manHour: null,
+    until: 0
+  })
   const projectsLoadedRef = useRef(false)
   const projectsSyncingRef = useRef(false)
   const timedReminds = Array.isArray(window.store?.opsDiaryTimedReminds)
@@ -355,10 +386,21 @@ function DiaryPanelInner () {
   const tripByDate = useMemo(() => {
     const m = new Map()
     for (const e of all) {
-      if (e.businessTrip) m.set(e.date, true)
+      if (!e.businessTrip) continue
+      const prev = m.get(e.date)
+      const rest = !!getScheduleRestInfo(e.date, scheduleSettings).isRest
+      // 免审：不加班，或工作日加班；休息日真实加班则不免审
+      const exempt = !e.overtime || !rest
+      m.set(e.date, {
+        trip: true,
+        exempt: prev ? (prev.exempt || exempt) : exempt,
+        needOtApprove: prev
+          ? (prev.needOtApprove || (!!e.overtime && rest))
+          : (!!e.overtime && rest)
+      })
     }
     return m
-  }, [all])
+  }, [all, scheduleSettings])
 
   const eventList = useMemo(() => {
     const from = eventRange?.[0] ? eventRange[0].format('YYYY-MM-DD') : ''
@@ -370,26 +412,14 @@ function DiaryPanelInner () {
     setEventPage(1)
   }, [eventRange, eventKeyword, eventList.length])
 
-  // 全局打卡提醒点「快速写日志」时，打开本日编辑器
-  const quickWriteReq = window.store?.opsDiaryQuickWriteRequest
-  useEffect(() => {
-    if (!quickWriteReq?.date) return
-    const date = String(quickWriteReq.date)
-    setSelectedDate(date)
-    setPanelDate(dayjs(date))
-    setEditing(createDiaryEntry({ date }))
-    window.store.opsDiaryQuickWriteRequest = null
-    setCheckinSettings(getCheckinSettings())
-  }, [quickWriteReq?.id])
-
-  // 进入运维日志中心后，最近 7 天内的事件左下角弹窗提醒
+  // 进入运维日志中心后，最近 7 天内的事件右下角弹窗提醒
   useEffect(() => {
     const due = upcomingEventsWithinDays(7)
     if (!due.length) return
     notification.warning({
       title: `近期事件提醒（${due.length}）`,
       duration: 0,
-      placement: 'bottom-left',
+      placement: 'bottom-right',
       key: EVENT_REMIND_KEY,
       description: (
         <div className='ops-diary-event-remind-list'>
@@ -469,9 +499,82 @@ function DiaryPanelInner () {
     }
   }
 
+  /**
+   * 出差加班审批规则：
+   * - 出差 + 工作日加班 → 免审
+   * - 出差 + 休息日/法定 且不加班（路上）→ 免审，只同步日志
+   * - 出差 + 休息日/法定 + 真实加班 → 要审
+   * - 非出差加班 → 要审（原逻辑）
+   */
+  function isTripRestDay (row) {
+    if (!row?.date) return false
+    return !!getScheduleRestInfo(row.date, scheduleSettings).isRest
+  }
+
+  /** 出差但不加班（如周六只赶路）→ 只同步日志 */
+  function isTripSyncOnly (row) {
+    return !!(row && row.businessTrip && !row.overtime)
+  }
+
+  /** 是否需要发起加班审批 */
+  function needsOvertimeApproval (row) {
+    if (!row?.overtime || !(Number(row.overtimeHours) > 0)) return false
+    if (row.businessTrip) {
+      // 出差：仅休息日（含法定）真实加班才要审
+      return isTripRestDay(row)
+    }
+    return true
+  }
+
+  /** 需要加班审批但尚未发起（无真实 processId） */
+  function isUnapprovedOt (row) {
+    return entryIsUnapprovedOt(row, scheduleSettings)
+  }
+
+  /** 出差场景下的免审（路上不加班，或工作日加班） */
+  function isTripOtExempt (row) {
+    return !!(row && row.businessTrip && !needsOvertimeApproval(row))
+  }
+
+  function tripExemptTip (row) {
+    if (!row?.businessTrip) return ''
+    if (isTripSyncOnly(row)) {
+      return '休息日出差且未加班（如只赶路）：只同步日志，免加班审批'
+    }
+    if (row.overtime && !isTripRestDay(row)) {
+      return '工作日出差加班：免加班审批，同步日志即可'
+    }
+    if (row.overtime && isTripRestDay(row)) {
+      return '休息日/法定假日出差且真实加班：需要发起加班审批'
+    }
+    return '出差'
+  }
+
+  /** 去掉历史自动写入的出差备注标记（备注留给用户手填） */
+  function stripAutoTripRemark (remarks) {
+    return String(remarks || '')
+      .replace(/\n?【出差·免加班审批·仅同步日志】/g, '')
+      .replace(/【出差·免加班审批·仅同步日志】\n?/g, '')
+      .trim()
+  }
+
   function applyBusinessTrip (row, businessTrip) {
     const on = !!businessTrip
-    if (on) return applyDutyType(row, '3')
+    if (on) {
+      let next = applyDutyType(row, '3')
+      const rest = getScheduleRestInfo(row.date, scheduleSettings).isRest
+      // 休息日出差：默认不算加班（可再手动打开）；未关联审批时清掉加班
+      if (rest && !row.overtimeProcessId) {
+        next = {
+          ...next,
+          overtime: false,
+          overtimeHours: 0
+        }
+      }
+      // 备注不自动写入；顺手清掉历史自动标记
+      next.remarks = stripAutoTripRemark(next.remarks)
+      return next
+    }
     const t = String(row.dutyType || '4')
     // 关掉出差：若当前类型是出差则回到在岗，其它类型保持
     return {
@@ -481,23 +584,46 @@ function DiaryPanelInner () {
     }
   }
 
-  /** 工时 → 加班：工作日超出 8h；休息日整段工时记加班 */
+  /**
+   * 工时 → 加班：工作日超出 8h；休息日整段工时记加班。
+   * 尊重「是否加班=否」（出差休息日只同步日志时不会被强制打开）。
+   */
   function applyManHourToOvertime (row, manHour) {
     const hours = clampDiaryHours(manHour, 8)
     const rest = getScheduleRestInfo(row.date, scheduleSettings).isRest
     const next = { ...row, manHour: hours }
+    if (!row.overtime) {
+      next.overtime = false
+      next.overtimeHours = 0
+      return next
+    }
     if (rest) {
-      if (hours > 0) {
-        next.overtime = true
-        next.overtimeHours = hours
-      }
+      next.overtime = true
+      next.overtimeHours = hours > 0
+        ? hours
+        : (clampDiaryHours(row.overtimeHours, 0) || 8)
       return next
     }
     if (hours > 8) {
-      next.overtime = true
       next.overtimeHours = Math.round((hours - 8) * 100) / 100
+    } else if (!(Number(row.overtimeHours) > 0)) {
+      // 工作日已勾加班但尚未填时长：至少 1h，保证审批时间框能出来
+      next.overtimeHours = 1
     }
     return next
+  }
+
+  /** 打开加班时的默认时长：休息日≈工时；工作日优先工时超出 8h，否则 1h（晚间加班） */
+  function resolveDefaultOvertimeHours (entry) {
+    const cur = clampDiaryHours(entry?.overtimeHours, 0)
+    if (cur > 0) return cur
+    const rest = getScheduleRestInfo(entry?.date, scheduleSettings).isRest
+    if (rest) return clampDiaryHours(entry?.manHour, 0) || 8
+    const excess = Math.max(
+      0,
+      Math.round((clampDiaryHours(entry?.manHour, 8) - 8) * 100) / 100
+    )
+    return excess > 0 ? excess : 1
   }
 
   function refreshCopyUserDefaults (list) {
@@ -596,22 +722,200 @@ function DiaryPanelInner () {
   }
 
   function syncOtFormFromEntry (entry, { force = false } = {}) {
-    if (!entry?.overtime || !(Number(entry.overtimeHours) > 0)) {
+    // 只要勾了加班就出审批时间框（工作日小时可能仍为 0，用默认时长撑起起止）
+    if (!entry?.overtime) {
       setOtForm(null)
+      otFormRef.current = null
       otFormDirtyRef.current = false
       return
     }
-    if (!force && otFormDirtyRef.current && otForm) return
-    const d = buildOvertimeDefaults(entry, undefined, scheduleSettings)
-    setOtForm({
+    // 用户已改过审批时间：绝不能用默认 08:30–18:00 盖回去（用 ref，避免闭包里 otForm 仍是 null）
+    if (!force && otFormDirtyRef.current && otFormRef.current) return
+    const hours = resolveDefaultOvertimeHours(entry)
+    const d = buildOvertimeDefaults(
+      { ...entry, overtimeHours: hours },
+      undefined,
+      scheduleSettings
+    )
+    const next = {
       startTime: d.startTime,
       endTime: d.endTime,
       duration: d.duration,
       reason: d.reason,
       isRest: d.isRest,
       lunchHours: d.lunchHours
-    })
+    }
+    otFormRef.current = next
+    setOtForm(next)
     if (force) otFormDirtyRef.current = false
+  }
+
+  /** 登记「即将回放的旧值」，时长/工时框 onChange 撞上就吞掉 */
+  function armOtNumberEchoSkip ({ hours, duration, manHour } = {}) {
+    const cur = otEchoIgnoreRef.current
+    otEchoIgnoreRef.current = {
+      hours: hours != null ? hours : cur.hours,
+      duration: duration != null ? duration : cur.duration,
+      manHour: manHour != null ? manHour : cur.manHour,
+      until: Date.now() + 1200
+    }
+  }
+
+  function consumeOtEcho (kind, value) {
+    const g = otEchoIgnoreRef.current
+    if (!g || Date.now() > g.until) {
+      if (g && Date.now() > g.until) {
+        otEchoIgnoreRef.current = { hours: null, duration: null, manHour: null, until: 0 }
+      }
+      return false
+    }
+    if (value == null || value === '') return true
+    const target = g[kind]
+    // 只吞登记过的旧值（可多次）；用户改成别的数放行
+    if (target != null && Math.abs(Number(target) - Number(value)) < 0.001) return true
+    return false
+  }
+
+  /**
+   * 改加班小时 / 审批时长：末次为准。
+   * 自动调整开启时：同步起止与另一侧时长；关闭时只改对应字段。
+   */
+  function applyLinkedOtHours (hours, {
+    startTime: startOverride,
+    markDirty = true,
+    entry,
+    source = 'hours' // 'hours' | 'duration'
+  } = {}) {
+    const src = entry || editing
+    if (!src) return
+    // InputNumber 输入中会短暂给 null，忽略以免把表单拆掉/冲回 8
+    if (hours == null || hours === '') return
+    const echoKind = source === 'duration' ? 'duration' : 'hours'
+    if (consumeOtEcho(echoKind, hours)) return
+    const h = clampDiaryHours(hours, 0)
+    const curDur = Number(otFormRef.current?.duration)
+    const curHours = clampDiaryHours(src.overtimeHours, 0)
+    // 与当前一致 → 回声，绝不重算起止
+    if (source === 'duration' && Number.isFinite(curDur) && Math.abs(curDur - h) < 0.001) return
+    if (source === 'hours' && Math.abs(curHours - h) < 0.001) return
+    const rest = getScheduleRestInfo(src.date, scheduleSettings).isRest
+    const auto = otAutoAdjustRef.current !== false
+
+    if (!auto) {
+      if (source === 'duration') {
+        if (markDirty) otFormDirtyRef.current = true
+        setOtForm(prev => {
+          const next = prev
+            ? { ...prev, duration: h }
+            : { duration: h, startTime: '', endTime: '', reason: '', isRest: rest, lunchHours: 0 }
+          otFormRef.current = next
+          return next
+        })
+        return
+      }
+      setEditing({
+        ...src,
+        overtime: true,
+        overtimeHours: h
+      })
+      return
+    }
+
+    const nextEditing = {
+      ...src,
+      overtime: true,
+      overtimeHours: h,
+      ...(rest ? { manHour: h > 0 ? h : (src.manHour || 0) } : {})
+    }
+    armOtNumberEchoSkip({
+      hours: curHours,
+      duration: Number.isFinite(curDur) ? curDur : null,
+      manHour: clampDiaryHours(src.manHour, 0)
+    })
+    setEditing(nextEditing)
+    const base = otFormRef.current || buildOvertimeDefaults(nextEditing, undefined, scheduleSettings)
+    const startTime = startOverride || base.startTime
+    const endTime = rest
+      ? addWorkHours(startTime, h)
+      : addHoursToDateTime(startTime, h)
+    if (markDirty) otFormDirtyRef.current = true
+    const nextForm = {
+      ...base,
+      startTime,
+      endTime,
+      duration: h,
+      isRest: rest,
+      lunchHours: lunchOverlapHours(startTime, endTime)
+    }
+    otFormRef.current = nextForm
+    setOtForm(nextForm)
+  }
+
+  /** 改开始/结束：末次为准；自动调整开启时回写加班时长 */
+  function applyLinkedOtRange (patch) {
+    if (!editing) return
+    const prev = otFormRef.current || otForm
+    if (!prev) return
+    const rest = getScheduleRestInfo(editing.date, scheduleSettings).isRest
+    const auto = otAutoAdjustRef.current !== false
+    const next = { ...prev, ...patch }
+    const onlyStart = Object.prototype.hasOwnProperty.call(patch, 'startTime') &&
+      !Object.prototype.hasOwnProperty.call(patch, 'endTime')
+    const onlyEnd = Object.prototype.hasOwnProperty.call(patch, 'endTime') &&
+      !Object.prototype.hasOwnProperty.call(patch, 'startTime')
+
+    // 先登记旧时长/工时，再改 state——后面 InputNumber 回放旧值会被吞掉
+    armOtNumberEchoSkip({
+      hours: clampDiaryHours(editing.overtimeHours, 0),
+      duration: Number(prev.duration) || 0,
+      manHour: clampDiaryHours(editing.manHour, 0)
+    })
+
+    if (!auto) {
+      otFormDirtyRef.current = true
+      if (next.startTime && next.endTime) {
+        next.duration = workDurationHours(next.startTime, next.endTime)
+        next.lunchHours = lunchOverlapHours(next.startTime, next.endTime)
+      }
+      otFormRef.current = next
+      setOtForm(next)
+      return
+    }
+
+    // 只改开始或只改结束：都固定另一端，按时段重算时长
+    // （改开始若保时长重算结束，用户会感觉「开始变了结果不变」）
+    if ((onlyStart || onlyEnd || (next.startTime && next.endTime)) &&
+        next.startTime && next.endTime) {
+      next.duration = workDurationHours(next.startTime, next.endTime)
+    }
+    next.lunchHours = lunchOverlapHours(next.startTime, next.endTime)
+    otFormDirtyRef.current = true
+    otFormRef.current = next
+    setOtForm(next)
+    setEditing(ed => ({
+      ...(ed || editing),
+      overtime: true,
+      overtimeHours: next.duration,
+      // 休息日工时与加班时长对齐；回声由 armOtNumberEchoSkip 吞掉
+      ...(rest ? { manHour: next.duration > 0 ? next.duration : (ed || editing).manHour } : {})
+    }))
+  }
+
+  function commitOtEndTime (d) {
+    if (!d) return
+    applyLinkedOtRange({ endTime: d.format('YYYY-MM-DD HH:mm') })
+  }
+
+  function commitOtStartTime (d) {
+    if (!d) return
+    applyLinkedOtRange({ startTime: d.format('YYYY-MM-DD HH:mm') })
+  }
+
+  function setOtAutoAdjustPersist (checked) {
+    const on = !!checked
+    setOtAutoAdjust(on)
+    otAutoAdjustRef.current = on
+    setItemJSON(OT_AUTO_ADJUST_KEY, on)
   }
 
   function applyApprovalResult (entry, r, kind) {
@@ -691,32 +995,60 @@ function DiaryPanelInner () {
     })
   }
 
-  async function runOvertimeApproval (entry) {
+  /**
+   * 发起加班审批。
+   * useOtForm：编辑弹窗内用当前审批时间草稿；卡片/一键审核用默认起止。
+   * @returns {'ok'|'skip'|'fail'|'need-head'|'need-form'}
+   */
+  async function runOvertimeApproval (entry, {
+    useOtForm = false,
+    quiet = false,
+    manageLoading = true
+  } = {}) {
     if (!entry?.overtime || !(Number(entry.overtimeHours) > 0)) {
-      message.warning('请先填写加班时长')
-      return
+      if (!quiet) message.warning('请先填写加班时长')
+      return 'fail'
+    }
+    if (!needsOvertimeApproval(entry)) {
+      if (!quiet) {
+        message.info(
+          entry.businessTrip
+            ? (isTripRestDay(entry)
+                ? '当前为出差休息日但未记加班，无需审批'
+                : '工作日出差加班免审批，同步日志即可')
+            : '当前无需发起加班审批'
+        )
+      }
+      return 'skip'
+    }
+    if (entry.overtimeProcessId && !String(entry.overtimeProcessId).startsWith('mock-')) {
+      if (!quiet) message.info('该条加班审批已发起')
+      return 'skip'
     }
     const head = deptUsers.find(u => String(u.id) === String(deptHeadId)) || getLastDeptHead()
     if (!head?.id && !deptHeadId) {
-      message.warning('请先选择部门负责人')
+      if (!quiet) message.warning('请先选择部门负责人（打开任意加班日志编辑一次即可记住）')
       await ensureDeptUsers()
-      return
+      return 'need-head'
     }
     const step1_user = String(deptHeadId || head.id)
     const step1_userName = head?.name || getLastDeptHead()?.name || ''
     saveLastDeptHead({ id: step1_user, name: step1_userName })
-    const draft = otForm || buildOvertimeDefaults(entry, undefined, scheduleSettings)
+    // 卡片一键审核绝不能误用其它条目的 otForm
+    const draft = (useOtForm && otForm && editing?.id === entry.id)
+      ? otForm
+      : buildOvertimeDefaults(entry, undefined, scheduleSettings)
     if (!draft.startTime || !draft.endTime) {
-      message.warning('请填写加班开始/结束时间')
-      return
+      if (!quiet) message.warning('请填写加班开始/结束时间')
+      return 'need-form'
     }
     // 以上传时长为准：优先用表单里的时长，其次按起止扣午休重算
     const duration = Number(draft.duration) > 0
       ? Math.round(Number(draft.duration) * 100) / 100
       : workDurationHours(draft.startTime, draft.endTime)
     if (duration <= 0) {
-      message.warning('结束时间应晚于开始时间，或填写有效时长')
-      return
+      if (!quiet) message.warning('结束时间应晚于开始时间，或填写有效时长')
+      return 'need-form'
     }
     const copyUsers = resolveCopyUsersFromIds(otCopyUserIds, deptUsers)
     saveLastCopyUsers('ot', copyUsers)
@@ -733,7 +1065,7 @@ function DiaryPanelInner () {
     }
 
     const doSubmit = async (force = false) => {
-      setApprovalLoading('ot')
+      if (manageLoading) setApprovalLoading(entry.id || 'ot')
       try {
         const r = await submitOvertimeApproval(entry, overrides, { force })
         if (r.existed && !force) {
@@ -744,22 +1076,114 @@ function DiaryPanelInner () {
             existed: r,
             onConfirm: () => doSubmit(true)
           })
-          return
+          return 'ok'
         }
         applyApprovalResult(entry, r, 'ot')
-        message.success(
-          force
-            ? `已重新发起加班审批${r.processInstanceId ? `（id ${r.processInstanceId}）` : ''}，时长 ${duration}h`
-            : `${r.msg || '已发起加班审批'}（时长 ${duration}h）`
-        )
+        if (!quiet) {
+          message.success(
+            force
+              ? `已重新发起加班审批${r.processInstanceId ? `（id ${r.processInstanceId}）` : ''}，时长 ${duration}h`
+              : `${r.msg || '已发起加班审批'}（时长 ${duration}h）`
+          )
+        }
+        return 'ok'
       } catch (e) {
-        if (e?.message) message.warning(e.message)
+        if (!quiet && e?.message) message.warning(e.message)
+        return 'fail'
       } finally {
-        setApprovalLoading('')
+        if (manageLoading) setApprovalLoading('')
       }
     }
 
-    await doSubmit(false)
+    return doSubmit(false)
+  }
+
+  /** 当前日历面板所在月的起止（翻月只看 panelDate） */
+  function currentPanelMonthRange () {
+    const base = panelDate || dayjs()
+    return {
+      from: base.startOf('month').format('YYYY-MM-DD'),
+      to: base.endOf('month').format('YYYY-MM-DD'),
+      label: base.format('YYYY年M月')
+    }
+  }
+
+  function entriesInPanelMonth (list = all) {
+    const { from, to } = currentPanelMonthRange()
+    return (list || []).filter(e => e?.date && e.date >= from && e.date <= to)
+  }
+
+  /** 一键传输：仅当前月、已写未同步的条目 */
+  async function batchTransferMonthEntries (entries) {
+    const { label } = currentPanelMonthRange()
+    const list = (entries || []).filter(e => !e.transferred && hasDiaryUploadableContent(e))
+    if (!list.length) {
+      message.info(`${label}没有需要传输的日报`)
+      return { ok: 0, fail: 0 }
+    }
+    setTransferringId('batch')
+    let ok = 0
+    let fail = 0
+    try {
+      for (const e of list) {
+        const live = listDiaryEntries().find(x => x.id === e.id) || e
+        try {
+          await syncDiaryEntryToWorkbench(live)
+          ok += 1
+        } catch (err) {
+          fail += 1
+          console.debug('month batch transfer failed', live?.date, err)
+        }
+      }
+      if (ok && !fail) {
+        message.success(`${label}一键传输完成：已同步 ${ok} 条`)
+      } else if (ok || fail) {
+        message.warning(`${label}一键传输结束：成功 ${ok}，失败 ${fail}`)
+      } else {
+        message.info(`${label}一键传输：无成功条目`)
+      }
+    } finally {
+      setTransferringId(null)
+    }
+    return { ok, fail }
+  }
+
+  /** 一键审核：仅当前月「未审核」加班逐条发起 */
+  async function batchApproveUnapprovedOt (entries) {
+    const { label } = currentPanelMonthRange()
+    const list = (entries || []).filter(e => isUnapprovedOt(e))
+    if (!list.length) {
+      message.info(`${label}没有需要发起的加班审批`)
+      return
+    }
+    await ensureDeptUsers()
+    const head = deptUsers.find(u => String(u.id) === String(deptHeadId)) || getLastDeptHead()
+    if (!head?.id && !deptHeadId) {
+      message.warning('请先选择部门负责人（打开任意加班日志编辑并选负责人后即可一键审核）')
+      return
+    }
+    setApprovalLoading('ot-batch')
+    let ok = 0
+    let fail = 0
+    let skip = 0
+    try {
+      for (const e of list) {
+        const live = listDiaryEntries().find(x => x.id === e.id) || e
+        const r = await runOvertimeApproval(live, { quiet: true, manageLoading: false })
+        if (r === 'ok') ok += 1
+        else if (r === 'skip') skip += 1
+        else fail += 1
+      }
+      if (ok && !fail) {
+        message.success(`${label}一键审核完成：已发起 ${ok} 条加班审批`)
+      } else if (ok || fail) {
+        message.warning(`${label}一键审核结束：成功 ${ok}，跳过 ${skip}，失败 ${fail}`)
+      } else {
+        message.info(`${label}一键审核：跳过 ${skip} 条`)
+      }
+    } finally {
+      setApprovalLoading('')
+    }
   }
 
   async function runLeaveApproval (entry) {
@@ -865,24 +1289,40 @@ function DiaryPanelInner () {
     return syncProjectsFromRemote({ quiet: true })
   }
 
-  function openNew () {
+  function openNewForDate (dateKey, { skipSaveGuard = false } = {}) {
+    // 旧草稿保存失败时丢掉，绝不拦住新建（否则点按钮像没反应）
+    if (!skipSaveGuard && editing) {
+      if (!saveEditingAndClose({ quiet: true })) discardEditing()
+    }
+    const date = String(dateKey || selectedDate)
+    if (date !== selectedDate) {
+      setSelectedDate(date)
+      setPanelDate(dayjs(date))
+    }
     otFormDirtyRef.current = false
     setOtForm(null)
-    const base = createDiaryEntry({ date: selectedDate })
-    // 休息日（法定假 / 大小周等班制）：默认加班 8h
-    const rest = getScheduleRestInfo(selectedDate, scheduleSettings).isRest
-    if (rest) {
-      base.overtime = true
-      base.overtimeHours = 8
-      base.manHour = 8
-    }
+    const base = createDiaryEntry({ date })
+    const rest = getScheduleRestInfo(date, scheduleSettings).isRest
     // 是否出差：默认继承上一天（旧数据无字段视为否）
-    const prevTrip = getPrevDayBusinessTrip(selectedDate)
+    const prevTrip = getPrevDayBusinessTrip(date)
     base.businessTrip = prevTrip
+    // 休息日：默认加班 8h；若继承为出差则默认「未加班」（只赶路常见）——免审只同步
+    // 若实际加班再手动打开「是否加班」，休息日出差加班才需要审批
+    if (rest) {
+      base.manHour = 8
+      if (prevTrip) {
+        base.overtime = false
+        base.overtimeHours = 0
+      } else {
+        base.overtime = true
+        base.overtimeHours = 8
+      }
+    }
     const def = pickDefaultProject(listDiaryProjects())
     base.projectId = def.projectId
     base.projectName = def.projectName
-    setEditing(applyDutyType(base, prevTrip ? '3' : (base.dutyType || '4')))
+    const initial = applyDutyType(base, prevTrip ? '3' : (base.dutyType || '4'))
+    setEditing(initial)
     ensureProjectsLoaded().then((list) => {
       const nextDef = pickDefaultProject(list || listDiaryProjects())
       setEditing(prev => {
@@ -903,7 +1343,19 @@ function DiaryPanelInner () {
     syncLeaveTypesFromRemote({ quiet: true })
   }
 
-  function openEdit (row) {
+  function openNew () {
+    openNewForDate(selectedDate)
+  }
+
+  function openEditForDate (row, dateKey, { skipSaveGuard = false } = {}) {
+    // 另有草稿且保存失败：丢掉后继续打开目标条，避免「点编辑没反应」
+    if (!skipSaveGuard && editing && editing.id !== row?.id) {
+      if (!saveEditingAndClose({ quiet: true })) discardEditing()
+    }
+    if (dateKey && String(dateKey) !== selectedDate) {
+      setSelectedDate(String(dateKey))
+      setPanelDate(dayjs(dateKey))
+    }
     otFormDirtyRef.current = false
     setOtForm(null)
     // 旧数据无 businessTrip → 否；已勾选出差则以出差类型打开
@@ -913,29 +1365,98 @@ function DiaryPanelInner () {
       : (row.dutyType === '3'
           ? '4'
           : (row.dutyType || (row.leave ? '1' : (row.compLeave ? '2' : '4'))))
+    let projectId = String(row.projectId || '')
+    let projectName = String(row.projectName || '')
+    // 快速填写旧路径可能没写项目：打开时补默认，否则日历不标「未传输」
+    if (!projectId) {
+      const def = pickDefaultProject(listDiaryProjects())
+      projectId = def.projectId || ''
+      projectName = def.projectName || ''
+    }
+    const overtime = !!row.overtime
+    let overtimeHours = clampDiaryHours(row.overtimeHours, 0)
+    if (overtime && overtimeHours <= 0) {
+      overtimeHours = resolveDefaultOvertimeHours({
+        ...row,
+        overtime: true,
+        overtimeHours: 0
+      })
+    }
+    let source = row
+    // 已落盘条目缺项目：补上并写回，日历「未传输」才能亮
+    if (projectId && !row.projectId && row.id) {
+      const patched = saveDiaryEntry(createDiaryEntry({
+        ...row,
+        projectId,
+        projectName
+      }))
+      if (patched && !patched._persistFailed) source = patched
+    }
     setEditing(applyDutyType({
-      ...row,
+      ...source,
       dutyType,
-      workType: row.workType || '1',
-      projectId: row.projectId || '',
-      projectName: row.projectName || '',
-      remarks: row.remarks || '',
-      tomorrowPlan: row.tomorrowPlan || '',
-      manHour: row.manHour != null ? row.manHour : 8,
-      leave: !!row.leave,
-      leaveHours: clampDiaryHours(row.leaveHours, row.leave ? 8 : 0),
-      leaveType: row.leaveType || (row.leave ? '事假' : ''),
-      overtimeHours: clampDiaryHours(row.overtimeHours, 0),
-      compLeave: !!row.compLeave,
-      compLeaveHours: clampDiaryHours(row.compLeaveHours, row.compLeave ? 4 : 0),
+      workType: source.workType || '1',
+      projectId,
+      projectName,
+      remarks: stripAutoTripRemark(source.remarks || ''),
+      tomorrowPlan: source.tomorrowPlan || '',
+      manHour: source.manHour != null ? source.manHour : 8,
+      leave: !!source.leave,
+      leaveHours: clampDiaryHours(source.leaveHours, source.leave ? 8 : 0),
+      leaveType: source.leaveType || (source.leave ? '事假' : ''),
+      overtime,
+      overtimeHours,
+      compLeave: !!source.compLeave,
+      compLeaveHours: clampDiaryHours(source.compLeaveHours, source.compLeave ? 4 : 0),
       businessTrip
     }, dutyType))
-    ensureProjectsLoaded()
+    ensureProjectsLoaded().then((list) => {
+      if (projectId) return
+      const nextDef = pickDefaultProject(list || listDiaryProjects())
+      if (!nextDef.projectId) return
+      setEditing(prev => {
+        if (!prev || prev.projectId) return prev
+        return {
+          ...prev,
+          projectId: nextDef.projectId,
+          projectName: nextDef.projectName
+        }
+      })
+      if (source.id) {
+        saveDiaryEntry(createDiaryEntry({
+          ...source,
+          projectId: nextDef.projectId,
+          projectName: nextDef.projectName
+        }))
+      }
+    })
     ensureDeptUsers()
     if (row.leave) syncLeaveTypesFromRemote({ quiet: true })
   }
 
-  // 加班审批时间：默认带出，可改；改日期/时长未手改过则重算默认
+  function openEdit (row) {
+    openEditForDate(row)
+  }
+
+  // 全局打卡提醒点「快速写日志」：与「新建/编辑」同路径（默认项目等），避免无 projectId 导致日历不标「未传输」
+  const quickWriteReq = window.store?.opsDiaryQuickWriteRequest
+  useEffect(() => {
+    if (!quickWriteReq?.date) return
+    const date = String(quickWriteReq.date)
+    window.store.opsDiaryQuickWriteRequest = null
+    setCheckinSettings(getCheckinSettings())
+    const existing = listDiaryEntries()
+      .filter(e => e.date === date)
+      .sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0))[0]
+    if (existing) {
+      openEditForDate(existing, date)
+    } else {
+      openNewForDate(date)
+    }
+  }, [quickWriteReq?.id])
+
+  // 加班审批时间：打开条目 / 切换加班开关 / 改日期时带默认。
+  // 不依赖 overtimeHours——时长改动走 applyLinkedOtHours，避免把用户改数冲回 8h。
   useEffect(() => {
     if (!editing) {
       setOtForm(null)
@@ -947,26 +1468,36 @@ function DiaryPanelInner () {
     editing?.id,
     editing?.date,
     editing?.overtime,
-    editing?.overtimeHours,
     scheduleSettings
   ])
 
-  function onSave () {
-    if (!editing) return
-    if (!editing.date) return message.warning('请选择日期')
+  /** Normalize + persist current editor; returns saved entry or null. */
+  function persistEditing () {
+    if (!editing) return null
+    if (!editing.date) {
+      message.warning('请选择日期')
+      return null
+    }
     if (!String(editing.title || '').trim() && !String(editing.content || '').trim()) {
-      return message.warning('请填写标题或内容')
+      message.warning('请填写标题或内容')
+      return null
+    }
+    const draftOt = otFormRef.current
+    let otHours = clampDiaryHours(editing.overtimeHours, 0)
+    // 审批时长草稿优先（末次改时长以 otForm 为准）
+    if (editing.overtime && draftOt && draftOt.duration != null && draftOt.duration !== '') {
+      otHours = clampDiaryHours(draftOt.duration, otHours)
     }
     let next = {
       ...editing,
       overtime: !!editing.overtime,
-      overtimeHours: clampDiaryHours(editing.overtimeHours, 0),
+      overtimeHours: otHours,
       businessTrip: !!editing.businessTrip,
       dutyType: String(editing.dutyType || '4'),
       workType: String(editing.workType || '1'),
       projectId: String(editing.projectId || ''),
       projectName: String(editing.projectName || ''),
-      remarks: String(editing.remarks || ''),
+      remarks: stripAutoTripRemark(editing.remarks || ''),
       tomorrowPlan: String(editing.tomorrowPlan || ''),
       manHour: clampDiaryHours(editing.manHour, 8)
     }
@@ -990,8 +1521,10 @@ function DiaryPanelInner () {
     if (!next.overtime) next.overtimeHours = 0
     if (!next.leave) next.leaveHours = 0
     if (!next.compLeave) next.compLeaveHours = 0
-    // 工时体现加班（工作日>8h / 休息日整段）
-    next = applyManHourToOvertime(next, next.manHour)
+    // 仅「自动调整」时用工时反推加班；关掉后保留用户手填时长，避免又被盖回 8h
+    if (otAutoAdjustRef.current !== false) {
+      next = applyManHourToOvertime(next, next.manHour)
+    }
     if (next.projectId) setLastProjectId(next.projectId)
     // content / project / date change after sync → need re-transfer
     const prev = listDiaryEntries().find(x => x.id === next.id)
@@ -1015,10 +1548,54 @@ function DiaryPanelInner () {
       next.transferred = false
       next.transferredAt = 0
     }
-    let saved = saveDiaryEntry(createDiaryEntry(next))
+    return saveDiaryEntry(createDiaryEntry(next))
+  }
+
+  function discardEditing () {
     setEditing(null)
-    message.success('已保存')
-    // 不再后台监听/重试工作台；需要同步时打开日志页点「传输」即可
+    setOtForm(null)
+    otFormDirtyRef.current = false
+  }
+
+  /** 保存并关闭；失败返回 false（弹窗保持打开） */
+  function saveEditingAndClose ({ quiet = false } = {}) {
+    if (!editing) return true
+    const saved = persistEditing()
+    if (!saved) return false
+    if (saved._persistFailed) {
+      message.error('保存失败：未能写入本地数据库，请重试')
+      return false
+    }
+    setEditing(null)
+    setOtForm(null)
+    otFormDirtyRef.current = false
+    if (!quiet) message.success('已保存')
+    return true
+  }
+
+  function onSave () {
+    saveEditingAndClose({ quiet: false })
+  }
+
+  async function onSaveAndSync () {
+    const saved = persistEditing()
+    if (!saved) return
+    if (saved._persistFailed) {
+      message.error('保存失败：未能写入本地数据库，请重试')
+      return
+    }
+    setEditing(saved)
+    message.success(
+      isTripOtExempt(saved)
+        ? '已保存（出差·免加班审批），正在同步日志…'
+        : '已保存，正在同步…'
+    )
+    await transferDiaryEntry(saved)
+    // 冲突确认弹窗若弹出，仍可继续；无冲突时关闭编辑框
+    const live = listDiaryEntries().find(x => x.id === saved.id)
+    if (live?.transferred) {
+      setEditing(null)
+    }
   }
 
   async function transferDiaryEntry (entry) {
@@ -1181,11 +1758,10 @@ function DiaryPanelInner () {
     setPanelDate(dayjs(dateKey))
   }
 
-  const renderCalendarHeader = ({ value, onChange }) => {
-    // 只翻面板，不改 selectedDate（避免一点年月就把「当日」带走）
+  const renderCalendarHeader = ({ value }) => {
+    // 只改 panelDate；不要调 header 的 onChange——antd 会当成 select，把 selectedDate 一并改掉
     const jumpPanel = (next) => {
       setPanelDate(next)
-      onChange(next)
     }
     const goMonth = delta => {
       jumpPanel(value.clone().add(delta, 'month'))
@@ -1261,6 +1837,12 @@ function DiaryPanelInner () {
       key <= toDateKey(new Date()) &&
       isDiaryWorkday(key, scheduleSettings) &&
       !dayEntries.length
+    const unsyncedCount = (scheduleSettings.enabled && scheduleSettings.markUnsynced !== false)
+      ? dayEntries.filter(e => !e.transferred && hasDiaryUploadableContent(e)).length
+      : 0
+    const unsynced = !missing && unsyncedCount > 0
+    const unapprovedCount = dayEntries.filter(e => isUnapprovedOt(e)).length
+    const unapproved = !missing && unapprovedCount > 0
     const observances = getDayObservances(key, getSolarTerm)
     const observeLabel = observances[0] || ''
     const observeTitle = observances.length ? observances.join(' · ') : ''
@@ -1272,7 +1854,15 @@ function DiaryPanelInner () {
     const isSelected = key === selectedDate
     const weekKind = rest.weekKind
     return (
-      <div className={'ops-diary-cell' + (isSelected ? ' is-selected' : '') + (missing ? ' is-missing' : '')}>
+      <div
+        className={
+          'ops-diary-cell' +
+          (isSelected ? ' is-selected' : '') +
+          (missing ? ' is-missing' : '') +
+          (unsynced ? ' is-unsynced' : '') +
+          (unapproved && !unsynced ? ' is-unapproved' : '')
+        }
+      >
         <div className='ops-diary-cell-top'>
           <span className={'ops-diary-cell-rest' + (rest.isRest ? ' is-rest' : '')}>
             {rest.label}
@@ -1288,7 +1878,19 @@ function DiaryPanelInner () {
               )
             : null}
           {ot
-            ? <span className='ops-diary-cell-ot' title={ot.hours ? `加班 ${ot.hours} 小时` : '加班'}>{ot.hours ? `加${ot.hours}h` : '加班'}</span>
+            ? (
+              <span
+                className={'ops-diary-cell-ot' + (unapproved ? ' is-unapproved' : '')}
+                title={
+                  unapproved
+                    ? `加班${ot.hours ? ` ${ot.hours} 小时` : ''}，尚未发起审批`
+                    : (ot.hours ? `加班 ${ot.hours} 小时` : '加班')
+                }
+              >
+                {ot.hours ? `加${ot.hours}h` : '加班'}
+                {unapproved ? '·未审' : ''}
+              </span>
+              )
             : null}
           {lv
             ? <span className='ops-diary-cell-leave' title={lv.hours ? `请假 ${lv.hours} 小时` : '请假'}>{lv.hours ? `假${lv.hours}h` : '假'}</span>
@@ -1297,7 +1899,18 @@ function DiaryPanelInner () {
             ? <span className='ops-diary-cell-comp' title={cl.hours ? `调休 ${cl.hours} 小时` : '调休'}>{cl.hours ? `调${cl.hours}h` : '调休'}</span>
             : null}
           {trip
-            ? <span className='ops-diary-cell-trip' title='出差'>差</span>
+            ? (
+              <span
+                className='ops-diary-cell-trip'
+                title={trip.needOtApprove
+                  ? '出差·休息日真实加班（需加班审批）'
+                  : trip.exempt
+                    ? '出差·免加班审批（工作日加班或休息日未加班）'
+                    : '出差'}
+              >
+                {trip.needOtApprove ? '差审' : '差'}
+              </span>
+              )
             : null}
           {n > 1 ? <span className='ops-diary-cell-count' title={`${n} 条日志`}>{n}</span> : null}
         </div>
@@ -1311,19 +1924,31 @@ function DiaryPanelInner () {
               缺日报
             </div>
             )
-          : (
-            <div className='ops-diary-cell-body'>
-              {dayEntries.slice(0, 1).map(e => {
-                const title = String(e.title || '').trim()
-                if (!title) return null
-                return (
-                  <div key={e.id} className='ops-diary-cell-summary' title={title}>
-                    {title}
-                  </div>
+          : unsynced
+            ? (
+              <div className='ops-diary-cell-unsynced' title={`${unsyncedCount} 条已写但未传输到工作台`}>
+                未传输{unsyncedCount > 1 ? `×${unsyncedCount}` : ''}
+              </div>
+              )
+            : unapproved
+              ? (
+                <div className='ops-diary-cell-unapproved' title={`${unapprovedCount} 条加班尚未发起审批`}>
+                  未审核{unapprovedCount > 1 ? `×${unapprovedCount}` : ''}
+                </div>
                 )
-              })}
-            </div>
-            )}
+            : (
+              <div className='ops-diary-cell-body'>
+                {dayEntries.slice(0, 1).map(e => {
+                  const title = String(e.title || '').trim()
+                  if (!title) return null
+                  return (
+                    <div key={e.id} className='ops-diary-cell-summary' title={title}>
+                      {title}
+                    </div>
+                  )
+                })}
+              </div>
+              )}
       </div>
     )
   }
@@ -1332,6 +1957,44 @@ function DiaryPanelInner () {
     <div className='ops-diary-panel'>
       <Space wrap className='mg1b'>
         <Button type='primary' onClick={openNew}>新建日志</Button>
+        {(() => {
+          const month = currentPanelMonthRange()
+          const monthList = entriesInPanelMonth(all)
+          const unsyncedList = monthList.filter(e => !e.transferred && hasDiaryUploadableContent(e))
+          const unapprovedList = monthList.filter(e => isUnapprovedOt(e))
+          if (!unsyncedList.length && !unapprovedList.length) return null
+          return (
+            <>
+              {unsyncedList.length
+                ? (
+                  <Button
+                    type='primary'
+                    ghost
+                    loading={transferringId === 'batch'}
+                    disabled={approvalLoading === 'ot-batch'}
+                    onClick={() => batchTransferMonthEntries(unsyncedList)}
+                    title={`仅 ${month.label}：传输已写未同步的日报`}
+                  >
+                    一键传输（{month.label}·{unsyncedList.length}）
+                  </Button>
+                  )
+                : null}
+              {unapprovedList.length
+                ? (
+                  <Button
+                    danger
+                    loading={approvalLoading === 'ot-batch'}
+                    disabled={transferringId === 'batch'}
+                    onClick={() => batchApproveUnapprovedOt(unapprovedList)}
+                    title={`仅 ${month.label}：对未审核加班按默认起止发起审批`}
+                  >
+                    一键审核（{month.label}·{unapprovedList.length}）
+                  </Button>
+                  )
+                : null}
+            </>
+          )
+        })()}
         <Button
           onClick={() => {
             refreshProjects()
@@ -1341,7 +2004,64 @@ function DiaryPanelInner () {
         >
           项目维护
         </Button>
-        <Button onClick={onExportTemplate}>导入模板</Button>
+        <Dropdown
+          trigger={['click']}
+          dropdownRender={() => {
+            const fields = getDiaryImportFields()
+            return (
+              <div
+                className='ops-diary-import-template-dropdown'
+                onClick={e => e.stopPropagation()}
+                onMouseDown={e => e.stopPropagation()}
+              >
+                <div className='font12 mg1b' style={{ opacity: 0.75 }}>
+                  列定义来自当前日志模型（内存生成，字段变更后自动更新）
+                </div>
+                <Table
+                  size='small'
+                  pagination={false}
+                  rowKey='key'
+                  scroll={{ y: 320 }}
+                  dataSource={fields}
+                  columns={[
+                    {
+                      title: '列名',
+                      dataIndex: 'header',
+                      width: 140,
+                      render: (t, r) => (
+                        <span>
+                          {t}
+                          {r.required ? <Tag color='red' className='mg1l'>必填</Tag> : null}
+                        </span>
+                      )
+                    },
+                    {
+                      title: '示例',
+                      dataIndex: 'example',
+                      width: 120,
+                      ellipsis: true,
+                      render: v => (v === '' || v == null ? '-' : String(v))
+                    },
+                    {
+                      title: '说明',
+                      dataIndex: 'desc',
+                      ellipsis: true
+                    }
+                  ]}
+                />
+                <div className='mg1t' style={{ textAlign: 'right' }}>
+                  <Button type='primary' size='small' onClick={onExportTemplate}>
+                    下载 Excel 模板
+                  </Button>
+                </div>
+              </div>
+            )
+          }}
+        >
+          <Button>
+            导入模板 <DownOutlined />
+          </Button>
+        </Dropdown>
         <Button onClick={() => fileRef.current?.click()}>导入</Button>
         <Space size='small' wrap={false} className='ops-diary-checkin-toolbar'>
           <Button
@@ -1404,12 +2124,20 @@ function DiaryPanelInner () {
             locale={calendarLocaleSunday}
             headerRender={renderCalendarHeader}
             value={panelDate}
-            onSelect={(d) => {
+            onSelect={(d, info) => {
+              // 翻月/年/自定义头：只挪面板；真正点「日」才改 selectedDate
+              if (info?.source && info.source !== 'date') {
+                setPanelDate(d)
+                return
+              }
+              // 编辑中点其它天 → 先自动保存；失败则丢掉草稿，仍切换日期（避免选中日与面板脱节又弹回）
+              if (editing && !saveEditingAndClose({ quiet: true })) {
+                discardEditing()
+              }
               setSelectedDate(d.format('YYYY-MM-DD'))
               setPanelDate(d)
             }}
             onPanelChange={(d) => setPanelDate(d)}
-            onChange={(d) => setPanelDate(d)}
             cellRender={cellRender}
           />
           <div className='ops-diary-meta mg1t'>
@@ -1459,7 +2187,17 @@ function DiaryPanelInner () {
                         ? <Tag className='ops-diary-card-comp' color='blue'>调休{Number(e.compLeaveHours) ? ` ${e.compLeaveHours}h` : ''}</Tag>
                         : null}
                       {e.businessTrip
-                        ? <Tag className='ops-diary-card-trip' color='gold'>出差</Tag>
+                        ? (
+                          <Tag
+                            className='ops-diary-card-trip'
+                            color={needsOvertimeApproval(e) ? 'orange' : 'gold'}
+                            title={tripExemptTip(e)}
+                          >
+                            {needsOvertimeApproval(e)
+                              ? '出差·需审'
+                              : (isTripOtExempt(e) ? '出差·免审' : '出差')}
+                          </Tag>
+                          )
                         : null}
                     </div>
                     )
@@ -1485,7 +2223,9 @@ function DiaryPanelInner () {
                         加班审批{e.overtimeApplyStatus === 'mock' ? '·模拟' : ''} · {String(e.overtimeProcessId).slice(-6)}
                       </Tag>
                       )
-                    : null}
+                    : (isUnapprovedOt(e)
+                        ? <Tag color='orange' title='加班需审批但尚未发起'>未审核</Tag>
+                        : null)}
                   {e.leaveProcessId
                     ? (
                       <Tag color='purple' title={e.leaveProcessId}>
@@ -1510,6 +2250,19 @@ function DiaryPanelInner () {
                   >
                     {e.transferred ? '更新传输' : '传输日志'}
                   </Button>
+                  {isUnapprovedOt(e)
+                    ? (
+                      <Button
+                        size='small'
+                        danger
+                        loading={approvalLoading === e.id || approvalLoading === 'ot-batch'}
+                        onClick={() => runOvertimeApproval(e)}
+                        title='按默认加班起止时间一键发起审批'
+                      >
+                        一键审核
+                      </Button>
+                      )
+                    : null}
                   <Button
                     size='small'
                     danger
@@ -1640,8 +2393,25 @@ function DiaryPanelInner () {
               : <Tag color='orange'>未同步</Tag>)
           },
           {
+            title: '审批',
+            width: 100,
+            render: (_, r) => {
+              if (r.overtimeProcessId) {
+                return (
+                  <Tag color='volcano' title={r.overtimeProcessId}>
+                    已发起{r.overtimeApplyStatus === 'mock' ? '·模拟' : ''}
+                  </Tag>
+                )
+              }
+              if (isUnapprovedOt(r)) {
+                return <Tag color='orange'>未审核</Tag>
+              }
+              return <span className='font12' style={{ opacity: 0.5 }}>—</span>
+            }
+          },
+          {
             title: '操作',
-            width: 260,
+            width: 320,
             render: (_, r) => (
               <Space wrap>
                 <Button
@@ -1661,6 +2431,18 @@ function DiaryPanelInner () {
                 >
                   {r.transferred ? '更新传输' : '传输日志'}
                 </Button>
+                {isUnapprovedOt(r)
+                  ? (
+                    <Button
+                      size='small'
+                      danger
+                      loading={approvalLoading === r.id || approvalLoading === 'ot-batch'}
+                      onClick={() => runOvertimeApproval(r)}
+                    >
+                      一键审核
+                    </Button>
+                    )
+                  : null}
                 <Button
                   size='small'
                   onClick={() => jumpToDate(r.date)}
@@ -1759,35 +2541,38 @@ function DiaryPanelInner () {
       <Modal
         open={!!editing}
         title={editing?.id && all.some(x => x.id === editing.id) ? '编辑日志' : '新建日志'}
-        onCancel={() => {
-          setEditing(null)
-          setOtForm(null)
-          otFormDirtyRef.current = false
-        }}
+        // 点遮罩 / 右上角 X / 失焦离开 → 自动保存；只有「取消」回退
+        onCancel={() => { saveEditingAndClose({ quiet: true }) }}
         onOk={onSave}
         okText='保存'
         cancelText='取消'
         width={720}
         destroyOnClose
-        footer={(_, { OkBtn, CancelBtn }) => (
-          <Space>
-            <CancelBtn />
+        maskClosable
+        footer={() => (
+          <Space wrap>
+            <Button onClick={discardEditing}>取消</Button>
             <Button
               loading={transferringId === editing?.id}
               onClick={async () => {
                 if (!editing) return
-                const next = createDiaryEntry(applyDutyType({
-                  ...editing,
-                  dutyType: editing.dutyType || '4',
-                  workType: editing.workType || '1'
-                }, editing.dutyType || '4'))
-                saveDiaryEntry(next)
+                const next = persistEditing()
+                if (!next) return
+                setEditing(next)
                 await transferDiaryEntry(next)
               }}
             >
               传输日志
             </Button>
-            <OkBtn />
+            <Button
+              type='primary'
+              ghost
+              loading={transferringId === editing?.id}
+              onClick={onSaveAndSync}
+            >
+              保存并同步
+            </Button>
+            <Button type='primary' onClick={onSave}>保存</Button>
           </Space>
         )}
       >
@@ -1901,7 +2686,26 @@ function DiaryPanelInner () {
                 precision={1}
                 style={{ width: '100%' }}
                 value={clampDiaryHours(editing.manHour, 8)}
-                onChange={v => setEditing(applyManHourToOvertime(editing, v))}
+                onChange={v => {
+                  // 休息日改结束时间会同步 manHour，这里回放旧工时会经 applyLinkedOtHours 把 23:00 打回 18:00
+                  if (consumeOtEcho('manHour', v)) return
+                  if (v == null || v === '') return
+                  if (otAutoAdjustRef.current === false) {
+                    setEditing({ ...editing, manHour: clampDiaryHours(v, 8) })
+                    return
+                  }
+                  const next = applyManHourToOvertime(editing, v)
+                  if (next.overtime && Number(next.overtimeHours) > 0) {
+                    applyLinkedOtHours(next.overtimeHours, {
+                      markDirty: false,
+                      entry: next,
+                      source: 'hours'
+                    })
+                  } else {
+                    setEditing(next)
+                    if (!next.overtime) setOtForm(null)
+                  }
+                }}
               />
               {(() => {
                 const rest = getScheduleRestInfo(editing.date, scheduleSettings).isRest
@@ -1952,9 +2756,9 @@ function DiaryPanelInner () {
                 onChange={e => setEditing({ ...editing, tomorrowPlan: e.target.value })}
                 placeholder='明日计划'
               />
-              <div className='ops-diary-edit-ot mg1t'>
-                <div className='mg1b'>
-                  <span className='font12 pd1r'>是否出差</span>
+              <div className='ops-diary-edit-flags mg1t'>
+                <div className='ops-diary-edit-flag-row'>
+                  <span className='ops-diary-edit-flag-label'>是否出差</span>
                   <Radio.Group
                     value={!!editing.businessTrip}
                     onChange={e => setEditing(applyBusinessTrip(editing, e.target.value))}
@@ -1963,9 +2767,26 @@ function DiaryPanelInner () {
                       { value: false, label: '否' }
                     ]}
                   />
+                  {editing.businessTrip
+                    ? (
+                      <Tooltip
+                        title={
+                          isTripRestDay(editing)
+                            ? (editing.overtime
+                                ? '休息日/法定假出差且加班：需要加班审批'
+                                : '休息日出差未加班（如只赶路）：只同步日志，免审')
+                            : (editing.overtime
+                                ? '工作日出差加班：免加班审批'
+                                : '工作日出差：同步日志即可')
+                        }
+                      >
+                        <QuestionCircleOutlined className='ops-diary-edit-tip-icon' />
+                      </Tooltip>
+                      )
+                    : null}
                 </div>
-                <div className='mg1b'>
-                  <span className='font12 pd1r'>是否加班</span>
+                <div className='ops-diary-edit-flag-row'>
+                  <span className='ops-diary-edit-flag-label'>是否加班</span>
                   <Radio.Group
                     value={!!editing.overtime}
                     onChange={e => {
@@ -1973,114 +2794,135 @@ function DiaryPanelInner () {
                       const rest = getScheduleRestInfo(editing.date, scheduleSettings).isRest
                       let overtimeHours = 0
                       if (overtime) {
-                        overtimeHours = clampDiaryHours(editing.overtimeHours, 0)
-                        if (rest && overtimeHours <= 0) overtimeHours = 8
+                        // 工作日/休息日都给默认时长，否则审批时间框不会出现
+                        overtimeHours = resolveDefaultOvertimeHours({
+                          ...editing,
+                          overtime: true
+                        })
                       }
-                      setEditing({
+                      const next = {
                         ...editing,
                         overtime,
-                        overtimeHours
-                      })
+                        overtimeHours,
+                        ...(rest && overtime && overtimeHours > 0
+                          ? { manHour: overtimeHours }
+                          : {})
+                      }
+                      setEditing(next)
+                      otFormDirtyRef.current = false
+                      if (overtime) {
+                        syncOtFormFromEntry(next, { force: true })
+                      } else {
+                        setOtForm(null)
+                        otFormRef.current = null
+                      }
                     }}
                     options={[
                       { value: true, label: '是' },
                       { value: false, label: '否' }
                     ]}
                   />
-                  {getScheduleRestInfo(editing.date, scheduleSettings).isRest
-                    ? <span className='font12 mg1l' style={{ opacity: 0.7 }}>（休息日，默认加班 8h）</span>
-                    : null}
                   {editing.overtime
                     ? (
-                      <InputNumber
-                        className='mg1l'
-                        min={0}
-                        step={0.5}
-                        precision={1}
-                        value={clampDiaryHours(editing.overtimeHours, 0)}
-                        onChange={v => setEditing({
-                          ...editing,
-                          overtimeHours: clampDiaryHours(v, 0)
-                        })}
-                        addonAfter='小时'
-                        placeholder='加班时长'
-                      />
+                      <>
+                        <Checkbox
+                          className='mg1l'
+                          checked={otAutoAdjust !== false}
+                          onChange={e => setOtAutoAdjustPersist(e.target.checked)}
+                        >
+                          自动调整
+                        </Checkbox>
+                        <Tooltip
+                          title={
+                            getScheduleRestInfo(editing.date, scheduleSettings).isRest
+                              ? (otAutoAdjust !== false
+                                  ? '休息日默认 8h；改起止→重算时长；改时长→重算结束'
+                                  : '已关闭自动调整，各字段独立')
+                              : (otAutoAdjust !== false
+                                  ? '改起止→重算时长；改时长→重算结束'
+                                  : '已关闭自动调整')
+                          }
+                        >
+                          <QuestionCircleOutlined className='ops-diary-edit-tip-icon' />
+                        </Tooltip>
+                      </>
                       )
                     : null}
-                  {editing.overtime && Number(editing.overtimeHours) > 0 && otForm
-                    ? (
-                      <div className='mg1t'>
-                        <div className='font12 mg1b' style={{ opacity: 0.8 }}>
-                          审批时间（可改）
-                          {otForm.isRest
-                            ? ` · 休息日默认 08:30 起；时长扣午休 ${LUNCH_START_HM}–${LUNCH_END_HM}（${LUNCH_HOURS}h）`
-                            : ' · 工作日默认 18:00 起（晚间加班，无午休）'}
-                          {editing.overtimeProcessId
-                            ? <Tag className='mg1l' color='blue' title={editing.overtimeProcessId}>加班已关联</Tag>
-                            : <Tag className='mg1l' color='orange'>未关联审批</Tag>}
+                </div>
+                {editing.overtime && otForm
+                  ? (
+                    <div className='ops-diary-ot-panel'>
+                      <div className='ops-diary-ot-panel-head'>
+                        <span className='ops-diary-ot-panel-title'>审批时间</span>
+                        <Tooltip
+                          title={
+                            otForm.isRest
+                              ? `休息日默认 08:30 起；时长扣午休 ${LUNCH_START_HM}–${LUNCH_END_HM}（${LUNCH_HOURS}h）`
+                              : '工作日默认 18:00 起（晚间加班，无午休）'
+                          }
+                        >
+                          <QuestionCircleOutlined className='ops-diary-edit-tip-icon' />
+                        </Tooltip>
+                        {editing.overtimeProcessId
+                          ? <Tag className='mg1l' color='blue' title={editing.overtimeProcessId}>已关联</Tag>
+                          : (needsOvertimeApproval(editing)
+                              ? <Tag className='mg1l' color='orange'>未审核</Tag>
+                              : <Tag className='mg1l' color='gold' title={tripExemptTip(editing)}>免审</Tag>)}
+                        <Button
+                          size='small'
+                          type='link'
+                          className='ops-diary-ot-reset'
+                          onClick={() => {
+                            otFormDirtyRef.current = false
+                            syncOtFormFromEntry(editing, { force: true })
+                          }}
+                        >
+                          恢复默认
+                        </Button>
+                      </div>
+                      <div className='ops-diary-ot-time-grid'>
+                        <div className='ops-diary-ot-time-field'>
+                          <div className='ops-diary-ot-time-label'>开始</div>
+                          <OpsOtDateTimePicker
+                            style={{ width: '100%' }}
+                            valueStr={otForm.startTime}
+                            onCommit={commitOtStartTime}
+                          />
                         </div>
-                        <Space wrap className='mg1b' align='start'>
-                          <div>
-                            <div className='font12 pd1b'>开始</div>
-                            <OpsDatePicker
-                              showTime={{ format: 'HH:mm' }}
-                              format='YYYY-MM-DD HH:mm'
-                              style={{ width: 200 }}
-                              value={otForm.startTime ? dayjs(otForm.startTime, 'YYYY-MM-DD HH:mm') : null}
-                              onChange={(d) => {
-                                otFormDirtyRef.current = true
-                                const startTime = d ? d.format('YYYY-MM-DD HH:mm') : ''
-                                const duration = workDurationHours(startTime, otForm.endTime)
-                                setOtForm({ ...otForm, startTime, duration })
-                              }}
-                            />
-                          </div>
-                          <div>
-                            <div className='font12 pd1b'>结束</div>
-                            <OpsDatePicker
-                              showTime={{ format: 'HH:mm' }}
-                              format='YYYY-MM-DD HH:mm'
-                              style={{ width: 200 }}
-                              value={otForm.endTime ? dayjs(otForm.endTime, 'YYYY-MM-DD HH:mm') : null}
-                              onChange={(d) => {
-                                otFormDirtyRef.current = true
-                                const endTime = d ? d.format('YYYY-MM-DD HH:mm') : ''
-                                const duration = workDurationHours(otForm.startTime, endTime)
-                                setOtForm({ ...otForm, endTime, duration })
-                              }}
-                            />
-                          </div>
-                          <div>
-                            <div className='font12 pd1b' title={`净工时=区间时长−与午休 ${LUNCH_START_HM}–${LUNCH_END_HM} 重叠`}>
-                              时长(小时)
-                            </div>
-                            <InputNumber
-                              min={0}
-                              step={0.5}
-                              precision={2}
-                              value={otForm.duration}
-                              onChange={(v) => {
-                                // 手改时长：只改 duration，不回写开始/结束
-                                otFormDirtyRef.current = true
-                                setOtForm({
-                                  ...otForm,
-                                  duration: clampDiaryHours(v, 0)
-                                })
-                              }}
-                            />
-                          </div>
-                          <Button
-                            size='small'
-                            className='mg1t'
-                            onClick={() => {
-                              otFormDirtyRef.current = false
-                              syncOtFormFromEntry(editing, { force: true })
-                            }}
+                        <div className='ops-diary-ot-time-field'>
+                          <div className='ops-diary-ot-time-label'>结束</div>
+                          <OpsOtDateTimePicker
+                            style={{ width: '100%' }}
+                            valueStr={otForm.endTime}
+                            onCommit={commitOtEndTime}
+                          />
+                        </div>
+                        <div className='ops-diary-ot-time-field ops-diary-ot-duration'>
+                          <div
+                            className='ops-diary-ot-time-label'
+                            title={`净工时=区间时长−与午休 ${LUNCH_START_HM}–${LUNCH_END_HM} 重叠`}
                           >
-                            恢复默认
-                          </Button>
-                        </Space>
-                        <div className='pd1b font12'>加班事由（可改）</div>
+                            时长（小时）
+                          </div>
+                          <InputNumber
+                            style={{ width: '100%' }}
+                            min={0}
+                            step={0.5}
+                            precision={1}
+                            value={otForm.duration}
+                            addonAfter='小时'
+                            onChange={(v) => {
+                              if (consumeOtEcho('duration', v)) return
+                              applyLinkedOtHours(v, {
+                                startTime: otFormRef.current?.startTime || otForm.startTime,
+                                source: 'duration'
+                              })
+                            }}
+                          />
+                        </div>
+                      </div>
+                      <div className='ops-diary-ot-reason'>
+                        <div className='ops-diary-ot-time-label'>加班事由</div>
                         <EnhancedTextArea
                           rows={2}
                           value={otForm.reason || ''}
@@ -2091,11 +2933,11 @@ function DiaryPanelInner () {
                           placeholder='加班事由'
                         />
                       </div>
-                      )
-                    : null}
-                </div>
-                <div className='mg1b'>
-                  <span className='font12 pd1r'>是否请假</span>
+                    </div>
+                    )
+                  : null}
+                <div className='ops-diary-edit-flag-row'>
+                  <span className='ops-diary-edit-flag-label'>是否请假</span>
                   <Radio.Group
                     value={!!editing.leave}
                     onChange={e => {
@@ -2125,6 +2967,7 @@ function DiaryPanelInner () {
                         min={0}
                         step={0.5}
                         precision={1}
+                        style={{ width: 140 }}
                         value={clampDiaryHours(editing.leaveHours, 8)}
                         onChange={v => setEditing({
                           ...editing,
@@ -2285,14 +3128,22 @@ function DiaryPanelInner () {
                       <Space wrap>
                         {editing.overtime && Number(editing.overtimeHours) > 0
                           ? (
-                            <Button
-                              size='small'
-                              type='primary'
-                              loading={approvalLoading === 'ot'}
-                              onClick={() => runOvertimeApproval(editing)}
-                            >
-                              {REAL_START_PROCESS ? '发起加班审批' : '模拟发起加班审批'}
-                            </Button>
+                            needsOvertimeApproval(editing)
+                              ? (
+                                <Button
+                                  size='small'
+                                  type='primary'
+                                  loading={approvalLoading === editing.id || approvalLoading === 'ot'}
+                                  onClick={() => runOvertimeApproval(editing, { useOtForm: true })}
+                                >
+                                  {REAL_START_PROCESS ? '发起加班审批' : '模拟发起加班审批'}
+                                </Button>
+                                )
+                              : (
+                                <Tag color='gold' title={tripExemptTip(editing)}>
+                                  出差加班免审（同步日志即可）
+                                </Tag>
+                                )
                             )
                           : null}
                         {editing.leave && Number(editing.leaveHours) > 0
@@ -2321,8 +3172,8 @@ function DiaryPanelInner () {
                     </div>
                     )
                   : null}
-                <div>
-                  <span className='font12 pd1r'>是否调休</span>
+                <div className='ops-diary-edit-flag-row'>
+                  <span className='ops-diary-edit-flag-label'>是否调休</span>
                   <Radio.Group
                     value={!!editing.compLeave}
                     onChange={e => {
@@ -2347,6 +3198,7 @@ function DiaryPanelInner () {
                         min={0}
                         step={0.5}
                         precision={1}
+                        style={{ width: 140 }}
                         value={clampDiaryHours(editing.compLeaveHours, 4)}
                         onChange={v => setEditing({
                           ...editing,
@@ -2885,6 +3737,11 @@ function DiaryPanelInner () {
             checked={scheduleSettings.markMissing !== false}
             onChange={v => setScheduleSettings(s => ({ ...s, markMissing: v }))}
           />
+          <span className='font12 mg1l pd1r'>日历标记未传输</span>
+          <Switch
+            checked={scheduleSettings.markUnsynced !== false}
+            onChange={v => setScheduleSettings(s => ({ ...s, markUnsynced: v }))}
+          />
         </div>
         <div className='pd1b font12'>作息类型</div>
         <Radio.Group
@@ -2942,9 +3799,46 @@ function DiaryPanelInner () {
             </div>
             )
           : null}
+        <div className='pd1b bold mg1t'>日报状态提醒（每日）</div>
+        <div className='font12 mg1b' style={{ opacity: 0.7 }}>
+          每天到点只弹一种状态（优先级：没有写日报 → 没有同步 → 没有审批）。与打卡/周期提醒共用右下角同一通知框；打卡优先。
+        </div>
+        {(() => {
+          const cfg = scheduleSettings.unsyncedDailyRemind || { enabled: true, hour: 18, minute: 0 }
+          return (
+            <div className='mg1b' style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <Switch
+                checked={cfg.enabled !== false}
+                onChange={v => setScheduleSettings(s => ({
+                  ...s,
+                  unsyncedDailyRemind: { ...cfg, enabled: v }
+                }))}
+              />
+              <span className='font12'>启用</span>
+              <Select
+                style={{ width: 88 }}
+                value={Number(cfg.hour) || 18}
+                options={Array.from({ length: 24 }, (_, i) => ({ value: i, label: `${String(i).padStart(2, '0')} 时` }))}
+                onChange={v => setScheduleSettings(s => ({
+                  ...s,
+                  unsyncedDailyRemind: { ...cfg, hour: v }
+                }))}
+              />
+              <Select
+                style={{ width: 88 }}
+                value={Number(cfg.minute) || 0}
+                options={Array.from({ length: 60 }, (_, i) => ({ value: i, label: `${String(i).padStart(2, '0')} 分` }))}
+                onChange={v => setScheduleSettings(s => ({
+                  ...s,
+                  unsyncedDailyRemind: { ...cfg, minute: v }
+                }))}
+              />
+            </div>
+          )
+        })()}
         <div className='pd1b bold mg1t'>周期最后一天汇总提醒</div>
         <div className='font12 mg1b' style={{ opacity: 0.7 }}>
-          在周期最后一天的设定时间弹出：列出本周期未写日报的工作日（排除休息日）
+          在周期最后一天的设定时间弹出；同样只显示一种状态（没有写日报 → 没有同步 → 没有审批）
         </div>
         {PERIOD_TYPES.map(({ value, label }) => {
           const cfg = scheduleSettings.periodRemind?.[value] || {

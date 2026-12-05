@@ -287,6 +287,15 @@
   opacity 0.6
   font-size 12px
 
+.ops-diary-import-template-dropdown
+  min-width 520px
+  max-width 720px
+  padding 12px
+  background var(--bg-color, #1f1f1f)
+  border 1px solid rgba(127, 127, 127, 0.35)
+  border-radius 8px
+  box-shadow 0 8px 24px rgba(0, 0, 0, 0.35)
+
 .ops-diary-panel
   .ops-diary-checkin-toolbar
     flex-wrap nowrap !important
@@ -513,12 +522,41 @@
     padding 1px 3px
     white-space nowrap
     flex 0 1 auto
+    &.is-unapproved
+      color #d4380d
+      background rgba(212, 56, 13, 0.14)
+  .ops-diary-cell-unapproved
+    font-size 11px
+    font-weight 700
+    line-height 1.2
+    color #fff
+    background #d4380d
+    border-radius 3px
+    padding 1px 4px
+    white-space nowrap
+    flex 0 0 auto
+    align-self flex-start
+    letter-spacing 0.5px
+    box-shadow 0 0 0 1px rgba(255, 255, 255, 0.12)
   .ops-diary-cell-miss
     font-size 11px
     font-weight 700
     line-height 1.2
     color #fff
     background #e84749
+    border-radius 3px
+    padding 1px 4px
+    white-space nowrap
+    flex 0 0 auto
+    align-self flex-start
+    letter-spacing 0.5px
+    box-shadow 0 0 0 1px rgba(255, 255, 255, 0.12)
+  .ops-diary-cell-unsynced
+    font-size 11px
+    font-weight 700
+    line-height 1.2
+    color #fff
+    background #d48806
     border-radius 3px
     padding 1px 4px
     white-space nowrap
@@ -540,6 +578,16 @@
     .ops-diary-cell-lunar
       color #ff9c9c
       opacity 0.9
+  .ops-diary-cell.is-unsynced
+    background transparent
+    .ops-diary-cell-lunar
+      color #faad14
+      opacity 0.95
+  .ops-diary-cell.is-unapproved
+    background transparent
+    .ops-diary-cell-lunar
+      color #ff7875
+      opacity 0.95
   // 缺报只改外层日期格描边/底色；选中+缺报时用红框（不再叠蓝框）
   .ops-diary-calendar
     .ant-picker-cell:has(.ops-diary-cell.is-missing) .ant-picker-calendar-date
@@ -549,6 +597,22 @@
     .ant-picker-cell:has(.ops-diary-cell.is-missing.is-selected) .ant-picker-calendar-date
       background rgba(232, 71, 73, 0.22) !important
       border-color #e84749 !important
+      box-shadow none !important
+    .ant-picker-cell:has(.ops-diary-cell.is-unsynced:not(.is-missing)) .ant-picker-calendar-date
+      background rgba(212, 136, 6, 0.12) !important
+      border-color rgba(212, 136, 6, 0.75) !important
+      box-shadow none !important
+    .ant-picker-cell:has(.ops-diary-cell.is-unsynced.is-selected:not(.is-missing)) .ant-picker-calendar-date
+      background rgba(212, 136, 6, 0.2) !important
+      border-color #d48806 !important
+      box-shadow none !important
+    .ant-picker-cell:has(.ops-diary-cell.is-unapproved:not(.is-missing):not(.is-unsynced)) .ant-picker-calendar-date
+      background rgba(212, 56, 13, 0.12) !important
+      border-color rgba(212, 56, 13, 0.75) !important
+      box-shadow none !important
+    .ant-picker-cell:has(.ops-diary-cell.is-unapproved.is-selected:not(.is-missing):not(.is-unsynced)) .ant-picker-calendar-date
+      background rgba(212, 56, 13, 0.2) !important
+      border-color #d4380d !important
       box-shadow none !important
   .ops-diary-cell-leave
     font-size 10px
@@ -626,11 +690,68 @@
     gap 8px
   .ops-diary-card-ot
     margin-left 6px
-  .ops-diary-edit-ot
+  .ops-diary-edit-flags
+    display flex
+    flex-direction column
+    gap 10px
+    padding 12px 14px
+    border-radius 8px
+    background rgba(255, 255, 255, 0.03)
+    border 1px solid rgba(255, 255, 255, 0.08)
+  .ops-diary-edit-flag-row
     display flex
     align-items center
-    gap 8px
     flex-wrap wrap
+    gap 8px
+    min-height 32px
+  .ops-diary-edit-flag-label
+    flex 0 0 72px
+    font-size 12px
+    opacity 0.85
+  .ops-diary-edit-tip-icon
+    opacity 0.55
+    cursor help
+    font-size 13px
+    color inherit
+    &:hover
+      opacity 0.9
+  .ops-diary-ot-panel
+    margin-top 2px
+    padding 12px
+    border-radius 8px
+    background rgba(22, 119, 255, 0.06)
+    border 1px solid rgba(22, 119, 255, 0.18)
+  .ops-diary-ot-panel-head
+    display flex
+    align-items center
+    flex-wrap wrap
+    gap 6px
+    margin-bottom 10px
+  .ops-diary-ot-panel-title
+    font-size 12px
+    font-weight 600
+    opacity 0.9
+  .ops-diary-ot-reset
+    margin-left auto
+    padding-inline 0
+  .ops-diary-ot-time-grid
+    display grid
+    grid-template-columns minmax(0, 1.4fr) minmax(0, 1.4fr) minmax(110px, 0.9fr)
+    gap 10px
+    align-items end
+    margin-bottom 10px
+  .ops-diary-ot-time-label
+    font-size 12px
+    opacity 0.75
+    margin-bottom 4px
+  .ops-diary-ot-time-field
+    min-width 0
+  .ops-diary-ot-reason
+    .ops-diary-ot-time-label
+      margin-bottom 6px
+  @media (max-width 640px)
+    .ops-diary-ot-time-grid
+      grid-template-columns 1fr
   .ops-diary-event-remind-list
     max-height 260px
     overflow auto

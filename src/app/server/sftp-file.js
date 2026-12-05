@@ -40,7 +40,7 @@ function writeRemoteFile (sftp, path, str, mode) {
   })
 }
 
-function readRemoteFile (sftp, path) {
+function readRemoteFileBuffer (sftp, path) {
   return new Promise((resolve, reject) => {
     let final = Buffer.alloc(0)
     const writeStream = new FakeWrite({
@@ -51,7 +51,7 @@ function readRemoteFile (sftp, path) {
       }
     })
     writeStream.on('finish', () => {
-      resolve(final.toString())
+      resolve(final)
     })
     writeStream.on('error', (e) => {
       reject(e)
@@ -62,7 +62,16 @@ function readRemoteFile (sftp, path) {
   })
 }
 
+function readRemoteFile (sftp, path) {
+  return readRemoteFileBuffer(sftp, path).then(buf => buf.toString())
+}
+
+function readRemoteFileAsBase64 (sftp, path) {
+  return readRemoteFileBuffer(sftp, path).then(buf => buf.toString('base64'))
+}
+
 module.exports = {
   readRemoteFile,
+  readRemoteFileAsBase64,
   writeRemoteFile
 }

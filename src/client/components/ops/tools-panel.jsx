@@ -20,6 +20,7 @@ import { execCmd } from '../terminal/terminal-apis'
 import { ot } from './ops-i18n'
 import { openOpsFileEditor } from './ops-file-editor'
 import PathField from './path-field'
+import OpsDataAssetsPanel from './ops-data-assets-panel'
 
 async function run (tabId, cmd, timeoutMs = 60000) {
   try {
@@ -310,6 +311,7 @@ export default function ToolsPanel () {
         activeKey={tool}
         onChange={setTool}
         items={[
+          { key: 'assets', label: '数据资产', children: <OpsDataAssetsPanel /> },
           { key: 'log', label: '日志分析', children: <LogTool tabId={tabId} /> },
           { key: 'fw', label: '防火墙', children: <FirewallTool tabId={tabId} /> },
           { key: 'pkg', label: '软件包', children: <PackageTool tabId={tabId} /> },

@@ -6,10 +6,62 @@ import * as XLSX from 'xlsx'
 import { formatDateTime, toDateKey } from './ops-diary-calendar'
 import { createDiaryEntry, withMeta } from './ops-diary'
 
+/**
+ * Live import-column schema (single source of truth).
+ * Template dropdown / download / row parse all read this — do not hardcode
+ * a separate header list that drifts from createDiaryEntry.
+ */
+export function getDiaryImportFields () {
+  // One empty sample entry → current model keys stay in sync when fields evolve
+  const sample = createDiaryEntry({
+    date: '2026-11-12',
+    title: '示例标题',
+    content: '示例内容（可改）',
+    overtime: false,
+    overtimeHours: 0,
+    leave: false,
+    leaveHours: 0,
+    leaveType: '',
+    compLeave: false,
+    compLeaveHours: 0,
+    businessTrip: false,
+    projectName: '项目名称',
+    manHour: 8,
+    remarks: '',
+    tomorrowPlan: ''
+  })
+  const defs = [
+    { key: 'date', header: '日期', required: true, type: 'date', example: sample.date, aliases: ['日期', 'date', 'Date', 'DATE'], desc: '必填 YYYY-MM-DD' },
+    { key: 'title', header: '标题', required: false, type: 'string', example: sample.title, aliases: ['标题', 'title', 'Title', 'TITLE'], desc: '可选' },
+    { key: 'content', header: '内容', required: false, type: 'string', example: sample.content, aliases: ['内容', 'content', 'Content', '正文', 'CONTENT'], desc: '正文' },
+    { key: 'projectName', header: '项目', required: false, type: 'string', example: sample.projectName, aliases: ['项目', '项目名称', 'projectName', 'project', 'Project'], desc: '项目名，便于导入后对照' },
+    { key: 'manHour', header: '工时(小时)', required: false, type: 'hours', example: sample.manHour, aliases: ['工时(小时)', '工时', 'manHour', 'hours', 'ManHour'], desc: '默认 8' },
+    { key: 'overtime', header: '是否加班', required: false, type: 'bool', example: sample.overtime ? '是' : '否', aliases: ['是否加班', 'overtime', 'Overtime', 'OT'], desc: '是/否' },
+    { key: 'overtimeHours', header: '加班时长(小时)', required: false, type: 'hours', example: sample.overtimeHours, aliases: ['加班时长(小时)', '加班时长', 'overtimeHours', 'hours'], desc: '数字' },
+    { key: 'leave', header: '是否请假', required: false, type: 'bool', example: sample.leave ? '是' : '否', aliases: ['是否请假', 'leave', 'Leave', '请假'], desc: '是/否' },
+    { key: 'leaveHours', header: '请假时长(小时)', required: false, type: 'hours', example: sample.leaveHours, aliases: ['请假时长(小时)', '请假时长', 'leaveHours'], desc: '数字' },
+    { key: 'leaveType', header: '请假类型', required: false, type: 'string', example: sample.leaveType || '事假', aliases: ['请假类型', 'leaveType', 'LeaveType'], desc: '事假/病假等' },
+    { key: 'compLeave', header: '是否调休', required: false, type: 'bool', example: sample.compLeave ? '是' : '否', aliases: ['是否调休', 'compLeave', '调休', 'CompLeave'], desc: '是/否' },
+    { key: 'compLeaveHours', header: '调休时长(小时)', required: false, type: 'hours', example: sample.compLeaveHours, aliases: ['调休时长(小时)', '调休时长', 'compLeaveHours'], desc: '数字' },
+    { key: 'businessTrip', header: '是否出差', required: false, type: 'bool', example: sample.businessTrip ? '是' : '否', aliases: ['是否出差', 'businessTrip', '出差', 'BusinessTrip'], desc: '是/否' },
+    { key: 'tomorrowPlan', header: '明日计划', required: false, type: 'string', example: sample.tomorrowPlan, aliases: ['明日计划', 'tomorrowPlan', 'TomorrowPlan'], desc: '可选' },
+    { key: 'remarks', header: '备注', required: false, type: 'string', example: sample.remarks, aliases: ['备注', 'remarks', 'Remarks'], desc: '可选' },
+    { key: 'id', header: 'ID', required: false, type: 'string', example: '', aliases: ['ID', 'id', 'Id'], desc: '有则按 ID 覆盖导入' }
+  ]
+  return defs
+}
+
+/** @deprecated use getDiaryImportFields().map(f => f.header) — kept for older callers */
+export function getDiaryImportHeaders () {
+  return getDiaryImportFields().map(f => f.header)
+}
+
 export const DIARY_HEADERS = [
   '日期',
   '标题',
   '内容',
+  '项目',
+  '工时(小时)',
   '阳历',
   '阴历',
   '是否休息',
@@ -17,9 +69,12 @@ export const DIARY_HEADERS = [
   '加班时长(小时)',
   '是否请假',
   '请假时长(小时)',
+  '请假类型',
   '是否调休',
   '调休时长(小时)',
   '是否出差',
+  '明日计划',
+  '备注',
   '创建时间',
   '编辑时间',
   'ID'
@@ -31,6 +86,8 @@ function rowFromEntry (entry) {
     日期: m.date,
     标题: m.title || '',
     内容: m.content || '',
+    项目: m.projectName || '',
+    '工时(小时)': Number(m.manHour) || 0,
     阳历: m.solar || '',
     阴历: m.lunar || '',
     是否休息: m.isRest ? '是' : '否',
@@ -38,9 +95,12 @@ function rowFromEntry (entry) {
     '加班时长(小时)': Number(m.overtimeHours) || 0,
     是否请假: m.leave ? '是' : '否',
     '请假时长(小时)': Number(m.leaveHours) || 0,
+    请假类型: m.leaveType || '',
     是否调休: m.compLeave ? '是' : '否',
     '调休时长(小时)': Number(m.compLeaveHours) || 0,
     是否出差: m.businessTrip ? '是' : '否',
+    明日计划: m.tomorrowPlan || '',
+    备注: m.remarks || '',
     创建时间: formatDateTime(m.createdAt),
     编辑时间: formatDateTime(m.updatedAt),
     ID: m.id || ''
@@ -109,33 +169,43 @@ function parseHoursCell (v) {
   return Number.isFinite(n) && n >= 0 ? n : 0
 }
 
+function readFieldFromRow (row, field) {
+  const raw = pick(row, field.aliases || [field.header])
+  if (field.type === 'date') return normalizeDateCell(raw)
+  if (field.type === 'bool') return parseBoolCell(raw)
+  if (field.type === 'hours') {
+    if (raw === '') return field.key === 'manHour' ? 8 : 0
+    return parseHoursCell(raw)
+  }
+  return raw
+}
+
 export function entryFromImportRow (row) {
-  const date = normalizeDateCell(pick(row, ['日期', 'date', 'Date', 'DATE']))
-  if (!date) return null
-  const title = pick(row, ['标题', 'title', 'Title', 'TITLE'])
-  const content = pick(row, ['内容', 'content', 'Content', '正文', 'CONTENT'])
-  const id = pick(row, ['ID', 'id', 'Id'])
+  const fields = getDiaryImportFields()
+  const byKey = {}
+  for (const f of fields) {
+    byKey[f.key] = readFieldFromRow(row, f)
+  }
+  if (!byKey.date) return null
   const createdAt = parseMaybeTime(pick(row, ['创建时间', 'createdAt', 'created_at', 'Created At']))
   const updatedAt = parseMaybeTime(pick(row, ['编辑时间', 'updatedAt', 'updated_at', 'Updated At']))
-  const overtime = parseBoolCell(pick(row, ['是否加班', 'overtime', 'Overtime', 'OT']))
-  const overtimeHours = parseHoursCell(pick(row, ['加班时长(小时)', '加班时长', 'overtimeHours', 'hours']))
-  const leave = parseBoolCell(pick(row, ['是否请假', 'leave', 'Leave', '请假']))
-  const leaveHours = parseHoursCell(pick(row, ['请假时长(小时)', '请假时长', 'leaveHours']))
-  const compLeave = parseBoolCell(pick(row, ['是否调休', 'compLeave', '调休', 'CompLeave']))
-  const compLeaveHours = parseHoursCell(pick(row, ['调休时长(小时)', '调休时长', 'compLeaveHours']))
-  const businessTrip = parseBoolCell(pick(row, ['是否出差', 'businessTrip', '出差', 'BusinessTrip']))
   return createDiaryEntry({
-    id: id || undefined,
-    date,
-    title,
-    content,
-    overtime,
-    overtimeHours,
-    leave,
-    leaveHours,
-    compLeave,
-    compLeaveHours,
-    businessTrip,
+    id: byKey.id || undefined,
+    date: byKey.date,
+    title: byKey.title || '',
+    content: byKey.content || '',
+    projectName: byKey.projectName || '',
+    manHour: byKey.manHour,
+    overtime: !!byKey.overtime,
+    overtimeHours: byKey.overtimeHours,
+    leave: !!byKey.leave,
+    leaveHours: byKey.leaveHours,
+    leaveType: byKey.leaveType || '',
+    compLeave: !!byKey.compLeave,
+    compLeaveHours: byKey.compLeaveHours,
+    businessTrip: !!byKey.businessTrip,
+    tomorrowPlan: byKey.tomorrowPlan || '',
+    remarks: byKey.remarks || '',
     createdAt: createdAt || Date.now(),
     updatedAt: updatedAt || Date.now()
   })
@@ -145,32 +215,26 @@ export function buildDiarySheetRows (entries) {
   return (entries || []).map(rowFromEntry)
 }
 
-export const DIARY_TEMPLATE_HEADERS = [
-  '日期',
-  '标题',
-  '内容',
-  '是否加班',
-  '加班时长(小时)',
-  '是否请假',
-  '请假时长(小时)',
-  '是否调休',
-  '调休时长(小时)',
-  '是否出差'
-]
+/** @deprecated use getDiaryImportHeaders() */
+export const DIARY_TEMPLATE_HEADERS = getDiaryImportHeaders()
 
 /**
- * Export a blank xlsx template with simplified headers + empty rows.
+ * Export xlsx template from live field schema (+ one example row).
  */
 export function exportDiaryTemplate () {
-  const aoa = [DIARY_TEMPLATE_HEADERS]
-  for (let i = 0; i < 60; i++) aoa.push(['', '', '', '', '', '', ''])
+  const fields = getDiaryImportFields()
+  const headers = fields.map(f => f.header)
+  const example = fields.map(f => (f.example == null ? '' : f.example))
+  const aoa = [headers, example]
+  const empty = headers.map(() => '')
+  for (let i = 0; i < 58; i++) aoa.push(empty.slice())
   const sheet = XLSX.utils.aoa_to_sheet(aoa)
   const wb = XLSX.utils.book_new()
   XLSX.utils.book_append_sheet(wb, sheet, '日志')
   const buf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' })
   return {
     blob: new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
-    filename: 'ops-diary-template.xlsx'
+    filename: `ops-diary-template-${toDateKey(new Date())}.xlsx`
   }
 }
 

@@ -1,0 +1,405 @@
+.ops-data-assets-panel
+  width 100%
+  max-width none
+  box-sizing border-box
+  padding 4px 4px 28px
+  display flex
+  flex-direction column
+  gap 20px
+
+.ops-assets-block
+  width 100%
+  box-sizing border-box
+  border 1px solid rgba(127, 127, 127, 0.16)
+  border-radius 12px
+  padding 16px 18px 18px
+  background rgba(255, 255, 255, 0.03)
+
+.ops-assets-visual
+  flex 1
+  min-width 0
+
+.ops-assets-block-head
+  display flex
+  gap 12px
+  align-items flex-start
+  margin-bottom 14px
+  .anticon
+    margin-top 3px
+    font-size 18px
+    color var(--primary)
+  h3
+    margin 0
+    font-size 15px
+    font-weight 600
+  p
+    margin 2px 0 0
+    font-size 12px
+    opacity 0.55
+
+.ops-assets-flow
+  display flex
+  flex-wrap wrap
+  align-items center
+  gap 8px
+  margin-bottom 12px
+  font-size 12px
+  span
+    opacity 0.45
+    &.is-on
+      opacity 1
+      color var(--primary)
+      font-weight 600
+    &.is-done
+      opacity 0.85
+      color var(--primary)
+  .ops-assets-flow-sep
+    opacity 0.3
+
+.ops-assets-picked-bar
+  display flex
+  flex-wrap wrap
+  align-items center
+  gap 8px
+  margin-bottom 12px
+  padding 8px 12px
+  border-radius 10px
+  background rgba(22, 119, 255, 0.1)
+  font-size 12px
+  min-height 40px
+
+.ops-assets-hint-inline
+  opacity 0.55
+
+.ops-assets-path-list
+  border 1px solid rgba(127, 127, 127, 0.12)
+  border-radius 10px
+  overflow hidden
+  margin-bottom 12px
+
+.ops-assets-path-row
+  display flex
+  align-items center
+  gap 10px
+  padding 10px 12px
+  & + .ops-assets-path-row
+    border-top 1px solid rgba(127, 127, 127, 0.1)
+
+.ops-assets-path-k
+  width 48px
+  flex-shrink 0
+  font-size 12px
+  opacity 0.55
+
+.ops-assets-path-v
+  flex 1
+  min-width 0
+  font-size 12px
+  font-family ui-monospace, SFMono-Regular, Menlo, Consolas, monospace
+
+.ops-assets-actions
+  display flex
+  flex-wrap wrap
+  gap 8px
+
+.ops-assets-hint
+  margin 8px 0 0
+  font-size 12px
+  opacity 0.5
+  code
+    font-size 11px
+    opacity 0.9
+
+.ops-assets-tabs
+  .ant-tabs-nav
+    margin-bottom 12px
+
+.ops-assets-seg
+  display inline-flex
+  gap 2px
+  padding 3px
+  margin-bottom 12px
+  border-radius 8px
+  background rgba(127, 127, 127, 0.12)
+  button
+    border none
+    background transparent
+    color var(--text)
+    opacity 0.7
+    border-radius 6px
+    padding 4px 12px
+    cursor pointer
+    font-size 12px
+    &.is-on
+      background var(--main)
+      opacity 1
+      box-shadow 0 1px 2px rgba(0, 0, 0, 0.18)
+
+.ops-assets-sub
+  margin 10px 0 8px
+  font-size 12px
+  opacity 0.55
+
+.ops-assets-icon-grid
+  display grid
+  grid-template-columns repeat(auto-fill, minmax(108px, 1fr))
+  gap 10px
+  width 100%
+  &.is-dense
+    grid-template-columns repeat(auto-fill, minmax(96px, 1fr))
+    max-height 360px
+    overflow auto
+    padding-right 2px
+
+.ops-assets-icon-tile
+  border 1px solid rgba(127, 127, 127, 0.14)
+  border-radius 12px
+  background rgba(0, 0, 0, 0.12)
+  overflow hidden
+  transition border-color 0.15s ease, box-shadow 0.15s ease
+  &:hover
+    border-color rgba(22, 119, 255, 0.45)
+  &.is-picked
+    border-color var(--primary)
+    box-shadow 0 0 0 1px var(--primary)
+
+.ops-assets-icon-main
+  width 100%
+  border none
+  background transparent
+  color var(--text)
+  cursor pointer
+  padding 12px 8px 6px
+  display flex
+  flex-direction column
+  align-items center
+  gap 6px
+  img
+    width 36px
+    height 36px
+    object-fit contain
+  span
+    font-size 11px
+    max-width 100%
+    overflow hidden
+    text-overflow ellipsis
+    white-space nowrap
+  em
+    font-style normal
+    font-size 10px
+    color var(--primary)
+    opacity 0.9
+
+.ops-assets-icon-ops
+  display flex
+  justify-content center
+  gap 0
+  padding 0 4px 6px
+  min-height 24px
+  .ant-btn
+    padding 0 4px
+    font-size 11px
+    height auto
+
+.ops-assets-pack-tabs
+  display flex
+  flex-wrap wrap
+  gap 6px
+  margin-bottom 10px
+
+.ops-assets-pack-tab
+  border 1px solid rgba(127, 127, 127, 0.22)
+  background transparent
+  color var(--text)
+  border-radius 999px
+  padding 2px 10px
+  cursor pointer
+  font-size 12px
+  &.is-on
+    border-color var(--primary)
+    color var(--primary)
+
+.ops-assets-system-card
+  padding 16px
+  border-radius 10px
+  border 1px dashed rgba(127, 127, 127, 0.28)
+  background rgba(127, 127, 127, 0.06)
+
+.ops-assets-map
+  width 100%
+
+.ops-assets-map-grid
+  display grid
+  grid-template-columns 1fr
+  gap 12px
+  @media (min-width: 960px)
+    grid-template-columns 1fr 1fr
+    .ops-assets-map-card-wide
+      grid-column 1 / -1
+
+.ops-assets-map-card
+  border 1px solid rgba(127, 127, 127, 0.12)
+  border-radius 10px
+  padding 12px 14px
+  min-width 0
+
+.ops-assets-map-title
+  font-size 13px
+  font-weight 600
+  margin-bottom 10px
+
+.ops-assets-map-row
+  display flex
+  align-items center
+  gap 10px
+  padding 6px 0
+  & + .ops-assets-map-row
+    border-top 1px dashed rgba(127, 127, 127, 0.12)
+
+.ops-assets-rule-list
+  display flex
+  flex-direction column
+  gap 6px
+  max-height 220px
+  overflow auto
+
+.ops-assets-rule-row
+  display flex
+  align-items center
+  gap 8px
+  padding 6px 8px
+  border-radius 8px
+  background rgba(127, 127, 127, 0.08)
+  font-size 12px
+
+.ops-assets-rule-pat
+  flex 1
+  min-width 0
+  overflow hidden
+  text-overflow ellipsis
+  white-space nowrap
+  font-size 12px
+
+.ops-assets-rule-match
+  opacity 0.5
+  font-size 11px
+  flex-shrink 0
+
+.ops-assets-chips
+  display flex
+  flex-wrap wrap
+  gap 8px
+  margin-top 10px
+
+.ops-assets-chip
+  display inline-flex
+  align-items center
+  gap 6px
+  padding 4px 8px
+  border-radius 8px
+  background rgba(127, 127, 127, 0.12)
+  font-size 12px
+  &.is-pin
+    outline 1px solid var(--primary)
+  button
+    border none
+    background transparent
+    color inherit
+    opacity 0.55
+    cursor pointer
+    padding 0
+    line-height 1
+    &:hover
+      opacity 1
+      color #ff4d4f
+
+.ops-assets-empty-ico
+  opacity 0.35
+  width 28px
+  text-align center
+
+.ops-assets-sys-ico
+  display inline-flex
+  align-items center
+  justify-content center
+  border-radius 6px
+  background rgba(22, 119, 255, 0.2)
+  color var(--primary)
+  font-size 9px
+  font-weight 700
+  letter-spacing 0.02em
+  flex-shrink 0
+
+.ops-assets-palette
+  display flex
+  flex-wrap wrap
+  gap 10px
+  margin-bottom 16px
+
+.ops-assets-swatch-wrap
+  position relative
+  width 36px
+  height 36px
+  &.is-on
+    .ops-assets-swatch
+      box-shadow 0 0 0 2px var(--main), 0 0 0 4px var(--primary)
+
+.ops-assets-swatch
+  width 36px
+  height 36px
+  border-radius 10px
+  border 1px solid rgba(255, 255, 255, 0.18)
+  padding 0
+  cursor pointer
+  display block
+
+.ops-assets-swatch-del
+  position absolute
+  top -6px
+  right -6px
+  width 18px
+  height 18px
+  border-radius 50%
+  border none
+  background rgba(0, 0, 0, 0.65)
+  color #fff
+  font-size 12px
+  line-height 18px
+  padding 0
+  cursor pointer
+  opacity 0
+  transition opacity 0.12s ease
+  .ops-assets-swatch-wrap:hover &
+    opacity 1
+
+.ops-assets-color-editor
+  display flex
+  flex-wrap wrap
+  align-items flex-end
+  gap 12px
+  padding 12px
+  border-radius 10px
+  background rgba(127, 127, 127, 0.08)
+  label
+    display flex
+    flex-direction column
+    gap 4px
+    span
+      font-size 11px
+      opacity 0.5
+  .ant-input
+    width 108px
+
+.ops-assets-color-native
+  width 42px
+  height 42px
+  padding 0
+  border none
+  background transparent
+  cursor pointer
+
+.ops-assets-rgb
+  display flex
+  gap 6px
+  .ant-input
+    width 58px

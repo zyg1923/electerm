@@ -36,13 +36,14 @@ export function resolveTransferChunkOptions (config = {}) {
   const factor = UNIT_FACTOR[unit]
   // Cap at 8GB equivalent in bytes for safety
   const chunkSize = Math.max(4096, Math.min(8 * UNIT_FACTOR.GB, Math.round(value * factor)))
-  const concurrency = Math.max(1, Math.min(256, Number(config.transferConcurrency) || 64))
+  // Global thread-pool cap (not per-file default)
+  const concurrency = Math.max(1, Math.min(256, Number(config.transferConcurrency) || 8))
   return {
     chunkSize,
     concurrency,
     chunkSizeValue: value,
     chunkSizeUnit: unit,
-    /** e.g. "32KB × 64" */
+    /** e.g. "32KB × 8" */
     label: `${formatChunkLabel(value, unit)} × ${concurrency}`
   }
 }
@@ -82,9 +83,10 @@ export function formatTransferSliceInfo (row) {
 /**
  * How one file should be transferred.
  * - chunking off, or file <= one chunk → single thread, no split
- * - otherwise threads = min(concurrency, ceil(size / chunk))
+ * - otherwise threads = min(desiredConcurrency, poolMax, ceil(size / chunk))
+ * Default desiredConcurrency is 1 (single-thread); multi-thread is opt-in per task.
  */
-export function planFileTransfer (config = {}, fileSize = 0) {
+export function planFileTransfer (config = {}, fileSize = 0, opts = {}) {
   const slice = resolveTransferChunkOptions(config)
   const size = Number(fileSize) || 0
   const enabled = config.transferChunkEnabled !== false
@@ -93,19 +95,28 @@ export function planFileTransfer (config = {}, fileSize = 0) {
   const pieces = chunked && size > 0
     ? Math.ceil(size / slice.chunkSize)
     : 1
+  const poolMax = slice.concurrency
+  const rawWant = Number(opts.desiredConcurrency)
+  const want = Math.max(
+    1,
+    Math.min(poolMax, Number.isFinite(rawWant) && rawWant > 0 ? rawWant : 1)
+  )
   const threads = chunked
-    ? Math.min(slice.concurrency, Math.max(1, pieces))
+    ? Math.min(want, Math.max(1, pieces))
     : 1
-  const label = chunked
+  const effectivelyChunked = chunked && threads > 1
+  const label = effectivelyChunked
     ? `${formatChunkLabel(slice.chunkSizeValue, slice.chunkSizeUnit)} × ${threads}`
-    : '不分片'
+    : (chunked && threads === 1 ? `${formatChunkLabel(slice.chunkSizeValue, slice.chunkSizeUnit)} × 1` : '不分片')
   return {
     ...slice,
-    chunked,
+    chunked: effectivelyChunked || (chunked && threads === 1),
     threads,
     pieces,
     label,
-    fileSize: size
+    fileSize: size,
+    desiredConcurrency: want,
+    poolMax
   }
 }
 

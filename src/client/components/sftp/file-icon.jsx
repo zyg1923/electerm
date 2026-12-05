@@ -1,9 +1,17 @@
 /**
- * file/folder icon by ext or name
+ * file/folder icon by ext or name;
+ * supports: custom emoji, custom SVG (path/ext/nameRule/default), system icon for local exe
  */
 
+import { useEffect, useState } from 'react'
 import { getIconForFile, getIconForFolder } from 'electerm-icons'
-// import Icon from '@ant-design/icons'
+import { detectLangIcon, isImageName } from './sftp-file-meta'
+import {
+  loadIconAssets,
+  resolveIconDecision,
+  subscribeVisualAssets,
+  builtinIconSrc
+} from './sftp-visual-assets'
 
 // names covered by the built-in rounded icon set (src/client/entry/rounded-icons)
 const ROUNDED_ICON_NAMES = new Set([
@@ -48,15 +56,35 @@ const ROUNDED_ICON_NAMES = new Set([
   'file_type_zip.svg'
 ])
 
-export default function FileIcon ({ file, ...extra }) {
-  const { extIconPath, roundedIconPath } = window.pre
+const systemIconCache = new Map()
+const SYSTEM_CACHE_MAX = 300
+
+function cacheSystemIcon (key, val) {
+  if (systemIconCache.size >= SYSTEM_CACHE_MAX) {
+    const first = systemIconCache.keys().next().value
+    systemIconCache.delete(first)
+  }
+  systemIconCache.set(key, val)
+}
+
+function resolveLocalFullPath (file) {
+  if (!file) return ''
+  if (file.fullPath) return String(file.fullPath)
+  const base = String(file.path || '').replace(/[/\\]+$/, '')
+  const name = String(file.name || '')
+  if (!base || !name) return ''
+  const sep = /\\/.test(base) ? '\\' : '/'
+  return `${base}${sep}${name}`
+}
+
+function BuiltinImg ({ file, ...extra }) {
+  const { extIconPath, roundedIconPath } = window.pre || {}
   const name = file.isDirectory
     ? getIconForFolder(file.name)
     : getIconForFile(file.name)
   const src = ROUNDED_ICON_NAMES.has(name)
-    ? roundedIconPath + name
-    : extIconPath + name
-  // const svg = <img src={iconPath + name} alt='' />
+    ? builtinIconSrc(name)
+    : (extIconPath || roundedIconPath || '') + name
   return (
     <img
       src={src}
@@ -65,4 +93,115 @@ export default function FileIcon ({ file, ...extra }) {
       {...extra}
     />
   )
+}
+
+function SystemFileIcon ({ file, ...extra }) {
+  const full = resolveLocalFullPath(file)
+  const [src, setSrc] = useState(() => (full && systemIconCache.get(full)) || '')
+
+  useEffect(() => {
+    let dead = false
+    if (!full) {
+      setSrc('')
+      return undefined
+    }
+    const cached = systemIconCache.get(full)
+    if (cached) {
+      setSrc(cached)
+      return undefined
+    }
+    const run = window.pre?.runGlobalAsync
+    if (typeof run !== 'function') {
+      setSrc('')
+      return undefined
+    }
+    run('getFileIcon', full, 'small')
+      .then((dataUrl) => {
+        if (dead) return
+        if (dataUrl) {
+          cacheSystemIcon(full, dataUrl)
+          setSrc(dataUrl)
+        } else {
+          setSrc('')
+        }
+      })
+      .catch(() => {
+        if (!dead) setSrc('')
+      })
+    return () => { dead = true }
+  }, [full])
+
+  if (!src) {
+    return <BuiltinImg file={file} {...extra} />
+  }
+  const { className, ...rest } = extra
+  return (
+    <img
+      src={src}
+      height={16}
+      width={16}
+      alt=''
+      className={'sftp-system-file-icon' + (className ? ` ${className}` : '')}
+      title={file?.name || ''}
+      {...rest}
+    />
+  )
+}
+
+export default function FileIcon ({
+  file,
+  customIcon,
+  showLangHint = false,
+  metaKey = '',
+  ...extra
+}) {
+  const [, setTick] = useState(0)
+  useEffect(() => subscribeVisualAssets(() => setTick(t => t + 1)), [])
+
+  const emoji = customIcon || file?.metaIcon || file?.customIcon
+  if (emoji) {
+    const { className, ...rest } = extra
+    return (
+      <span
+        className={'sftp-meta-custom-icon' + (className ? ` ${className}` : '')}
+        title={file?.name || ''}
+        {...rest}
+      >
+        {emoji}
+      </span>
+    )
+  }
+
+  const assets = loadIconAssets()
+  const decision = resolveIconDecision({ file, metaKey, assets })
+  if (decision?.mode === 'url' && decision.src) {
+    const { className, ...rest } = extra
+    return (
+      <img
+        src={decision.src}
+        height={16}
+        width={16}
+        alt=''
+        className={'sftp-custom-svg-icon' + (className ? ` ${className}` : '')}
+        title={file?.name || ''}
+        {...rest}
+      />
+    )
+  }
+  if (decision?.mode === 'system') {
+    return <SystemFileIcon file={file} {...extra} />
+  }
+
+  // folder language / image hint badge (lightweight fallback when no thumb)
+  if (showLangHint && file && !file.isDirectory) {
+    if (isImageName(file.name)) {
+      return <span className='sftp-meta-custom-icon' title='图片'>🖼️</span>
+    }
+    const lang = detectLangIcon(file.name)
+    if (lang && extra.preferLangEmoji) {
+      return <span className='sftp-meta-custom-icon' title={lang.lang}>{lang.icon}</span>
+    }
+  }
+
+  return <BuiltinImg file={file} {...extra} />
 }

@@ -3,7 +3,7 @@
  */
 
 import { Component, createRef } from 'react'
-import { Dropdown } from 'antd'
+import { Dropdown, message } from 'antd'
 import classnames from 'classnames'
 import FileSection from './file-item'
 import PagedList from './paged-list'
@@ -16,7 +16,13 @@ import { filesRef } from '../common/ref'
 import findParent from '../../common/find-parent'
 import { removeClass } from '../../common/class'
 import { beginSlideSelect, blockSlideDrag, consumeSuppressClick } from './slide-select'
-import { SPEED_IDLE_MS, nameHitsQuery, handleSpeedKey } from './speed-search'
+import { SPEED_IDLE_MS, nameHitsQuery, handleSpeedKey, handleRenameKey } from './speed-search'
+import {
+  colDef,
+  colMin,
+  normalizeEnabledProps,
+  totalColWidth
+} from './sftp-col-width'
 
 const e = window.translate
 const fileItemCls = 'sftp-item'
@@ -27,17 +33,65 @@ const onMultiDragCls = 'sftp-dragover-multi'
 export default class FileListTable extends Component {
   constructor (props) {
     super(props)
+    const init = this.initFromProps()
     this.state = {
-      ...this.initFromProps(),
-      scrollTop: 0,
-      speedQuery: ''
+      ...init,
+      viewportHeight: 0,
+      speedQuery: '',
+      altGotoHint: ''
+    }
+    const ids = init.properties.map(p => p.id)
+    const raw = props.config?.filePropsEnabled
+    const normalized = normalizeEnabledProps(raw)
+    if (JSON.stringify(ids) !== JSON.stringify(raw || [])) {
+      window.store?.setConfig?.({ filePropsEnabled: normalized })
     }
   }
 
   containerRef = createRef()
+  _hDrag = { down: false, x: 0, left: 0, moved: false }
 
   onDragOver = e => {
     e.preventDefault()
+  }
+
+  /** 中键拖拽 → 横向平移；Shift+左键拖也可 */
+  onHScrollDragDown = (e) => {
+    const useMid = e.button === 1
+    const useShiftLeft = e.button === 0 && e.shiftKey
+    if (!useMid && !useShiftLeft) return
+    if (e.target?.closest?.('.sftp-col-resizer, input, textarea, .ant-select, .sftp-meta-badges, .sftp-file-info-btn')) {
+      return
+    }
+    const el = this.containerRef.current
+    if (!el || el.scrollWidth <= el.clientWidth) return
+    e.preventDefault()
+    this._hDrag = {
+      down: true,
+      x: e.clientX,
+      left: el.scrollLeft,
+      moved: false
+    }
+    el.classList.add('is-hdragging')
+    window.addEventListener('mousemove', this.onHScrollDragMove)
+    window.addEventListener('mouseup', this.onHScrollDragUp)
+  }
+
+  onHScrollDragMove = (e) => {
+    if (!this._hDrag.down) return
+    const el = this.containerRef.current
+    if (!el) return
+    const dx = e.clientX - this._hDrag.x
+    if (Math.abs(dx) > 3) this._hDrag.moved = true
+    el.scrollLeft = this._hDrag.left - dx
+  }
+
+  onHScrollDragUp = () => {
+    if (!this._hDrag.down) return
+    this._hDrag.down = false
+    this.containerRef.current?.classList.remove('is-hdragging')
+    window.removeEventListener('mousemove', this.onHScrollDragMove)
+    window.removeEventListener('mouseup', this.onHScrollDragUp)
   }
 
   onDragEnter = e => {
@@ -112,11 +166,62 @@ export default class FileListTable extends Component {
     e && e.dataTransfer && e.dataTransfer.clearData()
   }
 
+  componentDidMount () {
+    this.setupViewportObserver()
+  }
+
   componentWillUnmount () {
+    this.onHScrollDragUp()
     clearTimeout(this.speedTimer)
+    this._ro?.disconnect?.()
+    this._ro = null
+  }
+
+  measureViewportHeight = () => {
+    const scrollEl = this.containerRef.current
+    if (!scrollEl) return 0
+    const section = scrollEl.closest('.sftp-section')
+    const list = scrollEl.closest('.file-list')
+    if (section && list) {
+      // 从列表顶到面板底：不受 flex 链断裂影响
+      const h = Math.floor(
+        section.getBoundingClientRect().bottom - list.getBoundingClientRect().top
+      )
+      if (h > 40) return h
+    }
+    if (list) {
+      const h = Math.floor(list.getBoundingClientRect().height)
+      if (h > 40) return h
+    }
+    return Math.floor(scrollEl.clientHeight || 0)
+  }
+
+  syncViewportHeight = () => {
+    const h = this.measureViewportHeight()
+    if (h > 0 && h !== this.state.viewportHeight) {
+      this.setState({ viewportHeight: h })
+    }
+  }
+
+  setupViewportObserver = () => {
+    const scrollEl = this.containerRef.current
+    if (!scrollEl) return
+    this.syncViewportHeight()
+    if (typeof ResizeObserver === 'undefined') return
+    const section = scrollEl.closest('.sftp-section')
+    const list = scrollEl.closest('.file-list')
+    this._ro?.disconnect?.()
+    this._ro = new ResizeObserver(() => {
+      this.syncViewportHeight()
+    })
+    if (section) this._ro.observe(section)
+    if (list && list !== section) this._ro.observe(list)
   }
 
   componentDidUpdate (prevProps, prevState) {
+    if (prevProps.height !== this.props.height) {
+      this.syncViewportHeight()
+    }
     const prevList = prevProps.fileList
     const nextList = this.props.fileList
     const contentChanged = prevList.length !== nextList.length ||
@@ -124,8 +229,10 @@ export default class FileListTable extends Component {
     if (contentChanged) {
       if (this.containerRef.current) {
         this.containerRef.current.scrollTop = 0
+        this.containerRef.current.scrollLeft = 0
       }
-      this.setState({ scrollTop: 0 })
+      // 过滤条/置顶栏显隐后高度会变
+      requestAnimationFrame(() => this.syncViewportHeight())
     }
     const query = this.state.speedQuery
     if (!query || query === prevState.speedQuery) {
@@ -135,11 +242,7 @@ export default class FileListTable extends Component {
     if (idx < 0 || !this.containerRef.current) {
       return
     }
-    const top = idx * 36
-    this.containerRef.current.scrollTop = top
-    if (this.state.scrollTop !== top) {
-      this.setState({ scrollTop: top })
-    }
+    this.containerRef.current.scrollTop = idx * 36
   }
 
   setSpeedQuery = (speedQuery) => {
@@ -152,7 +255,62 @@ export default class FileListTable extends Component {
     }
   }
 
+  resolveRenameFileInst = () => {
+    const selected = this.props.getSelectedFiles?.() || []
+    if (selected.length === 1 && selected[0]?.id) {
+      return filesRef.get('file-' + selected[0].id)
+    }
+    return this.getClickedFile()
+  }
+
+  altNumBuffer = ''
+  altNumTimer = null
+
+  clearAltGoto = () => {
+    clearTimeout(this.altNumTimer)
+    this.altNumBuffer = ''
+    if (this.state.altGotoHint) {
+      this.setState({ altGotoHint: '' })
+    }
+  }
+
+  commitAltGoto = () => {
+    const raw = this.altNumBuffer
+    this.clearAltGoto()
+    const n = parseInt(raw, 10)
+    if (!n || n < 1) return
+    const list = (this.props.fileList || []).filter(f => f && !f.isParent && !f.isEmpty)
+    const file = list[n - 1]
+    if (!file) {
+      message.warning(`没有序号 ${n}`)
+      return
+    }
+    this.props.onAltGotoFile?.(file, this.props.type)
+  }
+
   onSpeedKey = (e) => {
+    if (e.type === 'keyup') {
+      if (e.key === 'Alt' && this.altNumBuffer) {
+        this.commitAltGoto()
+      }
+      return
+    }
+    if (e.altKey && /^Digit[0-9]$|^Numpad[0-9]$/.test(e.code)) {
+      e.preventDefault()
+      e.stopPropagation()
+      const d = e.code.replace(/^(Digit|Numpad)/, '')
+      this.altNumBuffer = (this.altNumBuffer || '') + d
+      this.setState({ altGotoHint: this.altNumBuffer })
+      clearTimeout(this.altNumTimer)
+      this.altNumTimer = setTimeout(() => this.commitAltGoto(), 550)
+      return
+    }
+    if (!e.altKey && this.altNumBuffer) {
+      this.clearAltGoto()
+    }
+    if (handleRenameKey(e, this.resolveRenameFileInst)) {
+      return
+    }
     handleSpeedKey(e, this.state.speedQuery, this.setSpeedQuery)
   }
 
@@ -164,34 +322,20 @@ export default class FileListTable extends Component {
     beginSlideSelect(this, event)
   }
 
-  onScroll = (e) => {
-    this.setState({ scrollTop: e.target.scrollTop })
-  }
+  // 纵向窗口由 VirtualList 自行监听滚动，这里不再 setState(scrollTop)
 
   initFromProps = (pps = this.getPropsDefault()) => {
-    const { length } = pps
-    const size = (100 / length)
-    const max = (100 - length * 2)
-    const min = 2
-    const properties = pps.map((name, i) => {
-      return {
-        id: name,
-        max,
-        min,
-        size
-      }
-    })
-    return {
-      properties
-    }
+    const properties = pps.map((name) => ({
+      id: name,
+      min: colMin(name),
+      max: 960,
+      size: colDef(name)
+    }))
+    return { properties }
   }
 
   getPropsDefault = () => {
-    return this.props.config.filePropsEnabled || [
-      'name',
-      'size',
-      'modifyTime'
-    ]
+    return normalizeEnabledProps(this.props.config.filePropsEnabled)
   }
 
   /**
@@ -203,9 +347,9 @@ export default class FileListTable extends Component {
     if (window.store.isMobile) {
       return [{
         id: 'name',
-        max: 98,
-        min: 2,
-        size: 100
+        max: 960,
+        min: colMin('name'),
+        size: 280
       }]
     }
     return this.state.properties
@@ -216,6 +360,7 @@ export default class FileListTable extends Component {
       'name',
       'size',
       'modifyTime',
+      'color',
       'accessTime',
       'owner',
       'group',
@@ -231,32 +376,20 @@ export default class FileListTable extends Component {
       : this.props.directions[0]
   }
 
-  onResize = size => {
-    this.setState(old => {
-      const { properties } = old
-      const total = size.reduce((a, b) => a + b, 0)
-      const newProps = properties.map((d, i) => {
-        return {
-          ...d,
-          size: size[i] * 100 / total
-        }
-      })
-      return {
-        properties: newProps
-      }
-    })
+  onResizePx = (properties) => {
+    this.setState({ properties })
   }
 
-  renderTableHeader = () => {
+  renderTableHeader = (minWidth) => {
     const headerProps = {
       renderContextMenu: this.renderContextMenu,
       onContextMenu: this.onContextMenu,
       onClickName: this.onClickName,
-      onResize: this.onResize,
+      onResizePx: this.onResizePx,
       properties: this.getRenderProperties(),
       sortDirection: this.props.sortDirection,
       sortProp: this.props.sortProp,
-      maxWidth: this.props.width
+      minWidth
     }
     return (
       <FileListTableHeader {...headerProps} />
@@ -283,7 +416,9 @@ export default class FileListTable extends Component {
   }
 
   onClickName = (e) => {
-    const id = e.target.getAttribute('data-id')
+    if (e.target.closest?.('.sftp-col-resizer')) return
+    const el = e.target.closest?.('[data-id]') || e.target
+    const id = el.getAttribute?.('data-id')
     const { properties } = this.state
     const propObj = properties.find(
       p => p.id === id
@@ -310,6 +445,11 @@ export default class FileListTable extends Component {
     })
   }
 
+  propLabel = (p) => {
+    if (p === 'color') return '颜色'
+    return e(p)
+  }
+
   renderContextMenu = () => {
     const { properties } = this.state
     const all = this.getPropsAll()
@@ -320,7 +460,7 @@ export default class FileListTable extends Component {
       const icon = disabled || selected ? <CheckOutlined /> : <IconHolder />
       return {
         key: p,
-        label: e(p),
+        label: this.propLabel(p),
         disabled,
         icon
       }
@@ -346,10 +486,14 @@ export default class FileListTable extends Component {
     const cls = item.isParent ? 'parent-file-item' : 'real-file-item'
     const key = item.id ?? index + 'file-item'
     const query = this.state.speedQuery
+    const properties = this._renderProperties || this.getRenderProperties()
+    const rowIndex = this._rowIndexById?.get(item.id) || null
     const fileProps = {
       ...this.props.getFileProps(item, type),
       cls,
-      properties: this.getRenderProperties(),
+      properties,
+      rowIndex,
+      tableMinWidth: this._tableMinWidth || totalColWidth(properties),
       speedQuery: query,
       speedHit: nameHitsQuery(item, query),
       setClickFileId: this.setClickFileId,
@@ -380,6 +524,7 @@ export default class FileListTable extends Component {
     if (target) {
       const id = target.getAttribute('data-id')
       const refKey = 'file-' + id
+      this.setClickFileId(refKey)
       const ref = filesRef.get(refKey)
       if (ref) {
         ref.onClick(e)
@@ -394,6 +539,7 @@ export default class FileListTable extends Component {
     const target = e.target.closest('[data-id]')
     if (target) {
       const id = target.getAttribute('data-id')
+      this.setClickFileId('file-' + id)
       const ref = filesRef.get('file-' + id)
       if (ref) {
         ref.transferOrEnterDirectory(e)
@@ -439,11 +585,19 @@ export default class FileListTable extends Component {
     if (
       key === 'more-submenu' ||
       key === 'new-submenu' ||
+      key === 'batch-meta-submenu' ||
+      key === 'batch-color-submenu' ||
       key === 'hierarchy-submenu' ||
       key.startsWith('hierarchy-submenu:') ||
       key.startsWith('hierarchy-loading:') ||
       key.startsWith('hierarchy-empty:')
     ) {
+      return
+    }
+    if (key.startsWith('batchSetColor:')) {
+      const hex = key.slice('batchSetColor:'.length)
+      const inst = this.getClickedFile()
+      inst?.batchSetColor?.(hex)
       return
     }
     const inst = this.getClickedFile()
@@ -479,29 +633,24 @@ export default class FileListTable extends Component {
 
   render () {
     const { fileList, height, type } = this.props
-    const { speedQuery } = this.state
-    const extra = this.props.sshSftpSplitView ? 148 : 194
-    const containerHeight = Math.max(80, height - extra)
-    const props = {
-      ref: this.containerRef,
-      className: 'sftp-table-content overscroll-y relative',
-      style: {
-        height: containerHeight
-      },
-      tabIndex: 0,
-      draggable: false,
-      onScroll: this.onScroll,
-      onClick: this.handleClick,
-      onDoubleClick: this.handleDoubleClick,
-      onKeyDown: this.onSpeedKey,
-      onDragOver: this.onDragOver,
-      onDragEnter: this.onDragEnter,
-      onDragLeave: this.onDragLeave,
-      onDrop: this.onDrop,
-      onDragEnd: this.onDragEnd,
-      onMouseDown: this.onListMouseDown,
-      onDragStartCapture: (event) => blockSlideDrag(this, event)
+    const { speedQuery, altGotoHint, viewportHeight } = this.state
+    // 实测 .file-list 高度优先；未测到时用偏保守的回退，避免撑破裁切滑轮
+    const extra = this.props.sshSftpSplitView ? 200 : 260
+    const fallbackH = Math.max(80, (height || 400) - extra)
+    const containerHeight = Math.max(80, viewportHeight || fallbackH)
+    const properties = this.getRenderProperties()
+    const minWidth = Math.max(totalColWidth(properties), 320)
+    // 预计算行号，避免每行 findIndex 把滚动打成 O(n²)
+    const rowIndexById = new Map()
+    let visibleIdx = 0
+    for (const f of (fileList || [])) {
+      if (!f || f.isParent || f.isEmpty) continue
+      visibleIdx += 1
+      if (f.id != null) rowIndexById.set(f.id, visibleIdx)
     }
+    this._rowIndexById = rowIndexById
+    this._renderProperties = properties
+    this._tableMinWidth = minWidth
     const cls = classnames('sftp-table relative', { 'sftp-speed-on': !!speedQuery })
     const ddProps = {
       menu: {
@@ -515,32 +664,60 @@ export default class FileListTable extends Component {
     }
     return (
       <div className={cls}>
-        {this.renderTableHeader()}
-        <Dropdown {...ddProps}>
-          <div
-            {...props}
-          >
-            {
-                this.props.renderEmptyFile(
-                  type,
-                  {
-                    setClickFileId: this.setClickFileId
-                  }
-                )
-            }
-            {this.renderParent(type)}
-            <PagedList
-              list={fileList}
-              renderItem={this.renderItem}
-              scrollTop={this.state.scrollTop}
-              containerHeight={containerHeight}
-            />
+        <div
+          ref={this.containerRef}
+          className='sftp-table-scroll relative'
+          style={{
+            minWidth: 0,
+            // 显式像素高度：保证出现 overflow，横竖滑轮都能画出来
+            height: containerHeight
+          }}
+          tabIndex={0}
+          draggable={false}
+          onClick={this.handleClick}
+          onDoubleClick={this.handleDoubleClick}
+          onKeyDown={this.onSpeedKey}
+          onKeyUp={this.onSpeedKey}
+          onDragOver={this.onDragOver}
+          onDragEnter={this.onDragEnter}
+          onDragLeave={this.onDragLeave}
+          onDrop={this.onDrop}
+          onDragEnd={this.onDragEnd}
+          onMouseDown={(e) => {
+            this.onHScrollDragDown(e)
+            this.onListMouseDown(e)
+          }}
+          onDragStartCapture={(event) => blockSlideDrag(this, event)}
+          title='可上下/左右滚动；中键或 Shift+拖动可横向平移'
+        >
+          <div className='sftp-table-inner' style={{ minWidth }}>
+            {this.renderTableHeader(minWidth)}
+            <Dropdown {...ddProps}>
+              <div className='sftp-table-content relative' style={{ minWidth }}>
+                {
+                    this.props.renderEmptyFile(
+                      type,
+                      {
+                        setClickFileId: this.setClickFileId
+                      }
+                    )
+                }
+                {this.renderParent(type)}
+                <PagedList
+                  list={fileList}
+                  renderItem={this.renderItem}
+                  containerHeight={containerHeight}
+                />
+              </div>
+            </Dropdown>
           </div>
-        </Dropdown>
+        </div>
         {
-          speedQuery
-            ? <div className='sftp-speed-pop'>{speedQuery}</div>
-            : null
+          altGotoHint
+            ? <div className='sftp-speed-pop'>Alt → {altGotoHint}</div>
+            : (speedQuery
+                ? <div className='sftp-speed-pop'>{speedQuery}</div>
+                : null)
         }
       </div>
     )

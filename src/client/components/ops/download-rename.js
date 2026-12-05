@@ -2,6 +2,8 @@
  * Multi-host download rename strategies.
  */
 
+import { getItem, setItem } from '../../common/safe-local-storage'
+
 export const DOWNLOAD_RENAME_POLICIES = [
   { value: 'hostSuffix', label: '加主机后缀（推荐）', tip: 'app_192.168.1.10.log' },
   { value: 'index', label: '加序号', tip: 'app_1.log / app_2.log' },
@@ -10,11 +12,11 @@ export const DOWNLOAD_RENAME_POLICIES = [
   { value: 'replace', label: '替换（只保留最后一个）', tip: '⚠ 会覆盖前面同名文件' }
 ]
 
-const SESSION_KEY = 'ops-download-rename-policy'
+const POLICY_KEY = 'ops-download-rename-policy'
 
 export function getRenamePolicySession () {
   return window.store?.opsDownloadRenamePolicy ||
-    sessionStorage.getItem(SESSION_KEY) ||
+    getItem(POLICY_KEY) ||
     'hostSuffix'
 }
 
@@ -22,9 +24,7 @@ export function setRenamePolicySession (policy) {
   if (window.store) {
     window.store.opsDownloadRenamePolicy = policy
   }
-  try {
-    sessionStorage.setItem(SESSION_KEY, policy)
-  } catch (_) {}
+  setItem(POLICY_KEY, String(policy || 'hostSuffix'))
 }
 
 function basename (p) {

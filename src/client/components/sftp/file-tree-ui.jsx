@@ -12,7 +12,7 @@ import { removeClass } from '../../common/class'
 import { beginSlideSelect, blockSlideDrag, consumeSuppressClick } from './slide-select'
 import resolve, { osResolve, normalizeWinLocalPath } from '../../common/resolve'
 import { typeMap } from '../../common/constants'
-import { SPEED_IDLE_MS, nameHitsQuery, handleSpeedKey } from './speed-search'
+import { SPEED_IDLE_MS, nameHitsQuery, handleSpeedKey, handleRenameKey } from './speed-search'
 
 const fileItemCls = 'sftp-item'
 const onDragCls = 'sftp-ondrag'
@@ -129,7 +129,18 @@ export default class FileTreeTable extends Component {
     return nameHitsQuery(item, query)
   }
 
+  resolveRenameFileInst = () => {
+    const selected = this.props.getSelectedFiles?.() || []
+    if (selected.length === 1 && selected[0]?.id) {
+      return filesRef.get('file-' + selected[0].id)
+    }
+    return this.getClickedFile()
+  }
+
   onSpeedKey = (e) => {
+    if (handleRenameKey(e, this.resolveRenameFileInst)) {
+      return
+    }
     handleSpeedKey(e, this.state.speedQuery, this.setSpeedQuery)
   }
 
@@ -157,6 +168,7 @@ export default class FileTreeTable extends Component {
     const target = e.target.closest('[data-id]')
     if (target) {
       const id = target.getAttribute('data-id')
+      this.setClickFileId('file-' + id)
       const ref = filesRef.get('file-' + id)
       if (ref) {
         ref.onClick(e)
@@ -171,6 +183,7 @@ export default class FileTreeTable extends Component {
     const target = e.target.closest('[data-id]')
     if (target) {
       const id = target.getAttribute('data-id')
+      this.setClickFileId('file-' + id)
       const ref = filesRef.get('file-' + id)
       if (ref) {
         ref.transferOrEnterDirectory(e)
@@ -335,13 +348,14 @@ export default class FileTreeTable extends Component {
   render () {
     const { fileList, height, type } = this.props
     const { speedQuery } = this.state
-    const extra = this.props.sshSftpSplitView ? 118 : 194
+    const extra = this.props.sshSftpSplitView ? 200 : 260
     const containerHeight = Math.max(80, (height || 400) - extra)
     const props = {
       ref: this.containerRef,
       className: 'sftp-table-content sftp-tree-content overscroll-y relative',
       style: {
-        height: containerHeight
+        height: containerHeight,
+        overflow: 'auto'
       },
       tabIndex: 0,
       draggable: false,

@@ -1,4 +1,20 @@
 
+// Reserve space for up to 4 action icons so long titles/remarks don't cover them
+$tree-ops-pad = 88px
+
+.bookmark-ctx-label
+  display inline-block
+  font-size 13px
+  font-weight 400
+  line-height 22px
+  font-family inherit
+  letter-spacing 0
+  font-variant-ligatures none
+
+
+.tree-control-btn-wrap
+  display inline-flex
+  align-items center
 .tree-control-btn
   display inline-flex
   align-items center
@@ -16,6 +32,8 @@
   overflow hidden
   white-space nowrap
   text-overflow ellipsis
+  min-width 0
+  width 100%
   &.is-category
     .tree-item-title
       font-weight bold
@@ -32,7 +50,8 @@
   &.item-dragover-top
     border 2px solid var(--primary)
 .tree-item-title
-  flex-grow 1
+  flex 1 1 auto
+  min-width 0
   line-height 26px
   overflow hidden
   white-space nowrap
@@ -153,17 +172,20 @@
   &.is-hidden
     visibility hidden
   &:hover
+  &.ops-visible
     .tree-item-title
-      padding-right 60px
+      padding-right $tree-ops-pad
     .tree-item-op-wrap
       opacity 1
       pointer-events auto
+      background #000
 .add-menu-wrap
 .sidebar-panel
   .tree-list-row
     &:hover
+    &.ops-visible
       .tree-item-title
-        padding-right 20px
+        padding-right $tree-ops-pad
 
 .tree-list-row-group
   position relative
@@ -178,25 +200,28 @@
   position absolute
   top 0
   bottom 0
-  right 4px
+  right 0
   display flex
   align-items center
   z-index 3
   opacity 0
   pointer-events none
+  padding 0 6px 0 10px
   &.is-active
     opacity 1
     pointer-events auto
+    background #000
 // touch screens have no hover — always reveal the hover-only action icons
 .is-touch-device
   .tree-list-row
     .tree-item-title
-      padding-right 60px
+      padding-right $tree-ops-pad
     .tree-item-op-wrap
       opacity 1
       pointer-events auto
+      background transparent
   .add-menu-wrap
   .sidebar-panel
     .tree-list-row
       .tree-item-title
-        padding-right 20px
+        padding-right $tree-ops-pad

@@ -108,6 +108,15 @@ const reportProcessGone = (label, details = {}) => {
 }
 
 function setupCommandLineSwitches () {
+  // Windows/macOS: keep hardware GPU on (default). Extra rasterization helps
+  // Chromium composite UI; does NOT fix JS main-thread jank by itself.
+  // Raising V8 heap (--max-old-space-size) also does not make clicks smoother.
+  if (process.platform === 'win32' || process.platform === 'darwin') {
+    if (!process.env.DISABLE_GPU && process.env.DISABLE_HARDWARE_ACCELERATION !== '1') {
+      app.commandLine.appendSwitch('enable-gpu-rasterization')
+      app.commandLine.appendSwitch('ignore-gpu-blocklist')
+    }
+  }
   // Handle GPU issues on Linux
   // On Linux, disable GPU for compatibility (many systems lack proper EGL/GL
   // drivers — servers, containers, VMs, minimal desktops, etc.).

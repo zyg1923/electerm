@@ -54,7 +54,7 @@ function getDefaultBookmarkGroups (bookmarks) {
 export default () => {
   const layout = ls.getItem('layout') || splitMap.c1
   // far-left icon bar is open by default; once the user toggles it, honor the
-  // saved preference ('true'/'false') from localStorage.
+  // saved preference ('true'/'false') from DB KV (via safe-local-storage).
   const storedSideBarOpen = ls.getItem(leftSideBarOpenKey)
   const leftSideBarOpen = storedSideBarOpen === '' ? true : storedSideBarOpen === 'true'
   return {

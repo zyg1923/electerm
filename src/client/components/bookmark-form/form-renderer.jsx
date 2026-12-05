@@ -2,7 +2,8 @@
  * Generic form renderer driven by config (flattened path)
  */
 import React, { useEffect, useState, useRef } from 'react'
-import { Form, Tabs } from 'antd'
+import { Button, Form, Space, Tabs } from 'antd'
+import { VerticalAlignBottomOutlined, VerticalAlignTopOutlined } from '@ant-design/icons'
 import message from '../common/message'
 import { renderFormItem } from './common/fields'
 import SubmitButtons from './common/submit-buttons'
@@ -29,6 +30,69 @@ export default function FormRenderer ({ config, props }) {
   const [authType, setAuthType] = useState(initialValues.authType || authTypeMap.password)
   const [testing, setTesting] = useState(false)
   const action = useRef('submit')
+  const topRef = useRef(null)
+  const bottomRef = useRef(null)
+
+  const findScrollParent = (el) => {
+    let node = el?.parentElement
+    while (node && node !== document.body) {
+      const style = window.getComputedStyle(node)
+      const oy = style.overflowY
+      if ((oy === 'auto' || oy === 'scroll') && node.scrollHeight > node.clientHeight + 8) {
+        return node
+      }
+      node = node.parentElement
+    }
+    return null
+  }
+
+  const scrollToBottom = () => {
+    const el = bottomRef.current
+    if (!el) return
+    const pane = findScrollParent(el)
+    if (pane) {
+      pane.scrollTo({ top: pane.scrollHeight, behavior: 'smooth' })
+      return
+    }
+    el.scrollIntoView({ behavior: 'smooth', block: 'end' })
+  }
+
+  const scrollToTop = () => {
+    const el = topRef.current
+    if (!el) return
+    const pane = findScrollParent(el)
+    if (pane) {
+      pane.scrollTo({ top: 0, behavior: 'smooth' })
+      return
+    }
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+
+  const jumpBottomBtn = (
+    <Button
+      size='small'
+      type='default'
+      className='bookmark-jump-bottom-btn'
+      icon={<VerticalAlignBottomOutlined />}
+      onClick={scrollToBottom}
+      title='一键跳到表单最底部（保存 / 连接等）'
+    >
+      跳转底部
+    </Button>
+  )
+
+  const jumpTopBtn = (
+    <Button
+      size='small'
+      type='default'
+      className='bookmark-jump-top-btn'
+      icon={<VerticalAlignTopOutlined />}
+      onClick={scrollToTop}
+      title='一键跳到表单顶部'
+    >
+      跳转顶部
+    </Button>
+  )
 
   useEffect(() => {
     const init = config.initValues(props)
@@ -295,6 +359,9 @@ export default function FormRenderer ({ config, props }) {
       : (config.fields || [])
     content = (
       <div className='pd1x'>
+        <div ref={topRef} className='bookmark-form-jump-bar bookmark-form-top-anchor'>
+          {jumpBottomBtn}
+        </div>
         {fields.map((f, index) => renderFormItem(f, config.layout, form, ctxProps, index))}
       </div>
     )
@@ -309,7 +376,14 @@ export default function FormRenderer ({ config, props }) {
         </div>
       )
     }))
-    content = <Tabs items={items} />
+    content = (
+      <div ref={topRef} className='bookmark-form-top-anchor'>
+        <Tabs
+          items={items}
+          tabBarExtraContent={jumpBottomBtn}
+        />
+      </div>
+    )
   }
   const formName = `${config.key}-form`
   return (
@@ -320,12 +394,19 @@ export default function FormRenderer ({ config, props }) {
       name={formName}
     >
       {content}
-      <SubmitButtons
-        onSave={save}
-        onSaveAndCreateNew={saveAndCreateNew}
-        onConnect={connect}
-        onTestConnection={testConnection}
-      />
+      <div ref={bottomRef} className='bookmark-form-bottom-anchor'>
+        <div className='bookmark-form-jump-bar bookmark-form-jump-bar-bottom'>
+          <Space>
+            {jumpTopBtn}
+          </Space>
+        </div>
+        <SubmitButtons
+          onSave={save}
+          onSaveAndCreateNew={saveAndCreateNew}
+          onConnect={connect}
+          onTestConnection={testConnection}
+        />
+      </div>
     </Form>
   )
 }

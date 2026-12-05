@@ -3,8 +3,48 @@
  */
 
 import uid from '../../common/uid'
+import { opsDiaryLsKey } from '../../common/constants'
 import { enrichDateMeta, toDateKey } from './ops-diary-calendar'
-import { getItem, setItem } from '../../common/safe-local-storage'
+import { getItem, getItemJSON, setItem } from '../../common/safe-local-storage'
+
+/**
+ * Merge diary lists by id, keeping the newer updatedAt.
+ * Prevents main/ops dual-window debounce from clobbering a just-saved entry.
+ */
+export function mergeDiaryEntryLists (...lists) {
+  const map = new Map()
+  for (const list of lists) {
+    if (!Array.isArray(list)) continue
+    for (const e of list) {
+      if (!e?.id) continue
+      const prev = map.get(e.id)
+      if (!prev || (Number(e.updatedAt) || 0) >= (Number(prev.updatedAt) || 0)) {
+        map.set(e.id, e)
+      }
+    }
+  }
+  return Array.from(map.values()).sort(
+    (a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0)
+  )
+}
+
+/** Flush current diary list to DB immediately (do not wait for watch debounce). */
+export function persistDiaryEntriesNow (list) {
+  try {
+    const arr = Array.isArray(list) ? list : []
+    setItem(opsDiaryLsKey, JSON.stringify(arr))
+    // verify round-trip so "已保存" means on disk
+    const check = getItemJSON(opsDiaryLsKey, null)
+    if (!Array.isArray(check)) {
+      console.error('[ops-diary] persist verify failed: not array')
+      return false
+    }
+    return true
+  } catch (e) {
+    console.error('[ops-diary] persist failed', e)
+    return false
+  }
+}
 
 export function clampDiaryHours (v, fallback = 0) {
   const n = Number(v)
@@ -414,7 +454,12 @@ export function listDiaryEntries () {
 export function saveDiaryEntry (entry) {
   const store = window.store
   if (!store) return entry
-  const list = listDiaryEntries().slice()
+  // Merge with disk first so we never drop entries saved in the other window
+  const disk = getItemJSON(opsDiaryLsKey, [])
+  const list = mergeDiaryEntryLists(
+    listDiaryEntries(),
+    Array.isArray(disk) ? disk : []
+  ).slice()
   const next = {
     ...entry,
     updatedAt: Date.now()
@@ -423,14 +468,20 @@ export function saveDiaryEntry (entry) {
   if (idx >= 0) list[idx] = next
   else list.unshift(next)
   store.opsDiaryEntries = list
-  store.addOpsAuditLog?.({ action: 'diary-save', detail: { id: next.id, date: next.date } })
+  const ok = persistDiaryEntriesNow(list)
+  if (!ok) {
+    next._persistFailed = true
+  }
+  store.addOpsAuditLog?.({ action: 'diary-save', detail: { id: next.id, date: next.date, ok } })
   return next
 }
 
 export function removeDiaryEntry (id) {
   const store = window.store
   if (!store) return
-  store.opsDiaryEntries = listDiaryEntries().filter(x => x.id !== id)
+  const list = listDiaryEntries().filter(x => x.id !== id)
+  store.opsDiaryEntries = list
+  persistDiaryEntriesNow(list)
   store.addOpsAuditLog?.({ action: 'diary-delete', detail: { id } })
 }
 
@@ -438,7 +489,9 @@ export function removeDiaryEntries (ids) {
   const set = new Set(ids || [])
   const store = window.store
   if (!store) return
-  store.opsDiaryEntries = listDiaryEntries().filter(x => !set.has(x.id))
+  const list = listDiaryEntries().filter(x => !set.has(x.id))
+  store.opsDiaryEntries = list
+  persistDiaryEntriesNow(list)
 }
 
 /**

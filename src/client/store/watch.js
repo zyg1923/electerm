@@ -23,10 +23,11 @@ import {
 } from '../common/constants'
 import * as ls from '../common/safe-local-storage'
 import { debounce, isEmpty } from 'lodash-es'
-import deepCopy from 'json-deep-copy'
+import toSimpleObj from '../common/to-simple-obj'
 import { refsStatic } from '../components/common/ref'
 import dataCompare from '../common/data-compare'
 import { saveOpsUiConfigToDisk } from '../components/ops/ops-ui-config'
+import { mergeDiaryEntryLists } from '../components/ops/ops-diary'
 
 function watchOpsLocalState (store) {
   autoRun(() => {
@@ -58,7 +59,10 @@ function watchOpsLocalState (store) {
   }, func => debounce(func, 300)).start()
 
   autoRun(() => {
-    ls.setItemJSON(opsDiaryLsKey, store.opsDiaryEntries || [])
+    const local = store.opsDiaryEntries || []
+    const disk = ls.getItemJSON(opsDiaryLsKey, [])
+    const merged = mergeDiaryEntryLists(local, Array.isArray(disk) ? disk : [])
+    ls.setItemJSON(opsDiaryLsKey, merged)
     return store.opsDiaryEntries
   }, func => debounce(func, 300)).start()
 
@@ -72,16 +76,22 @@ function watchOpsLocalState (store) {
     return store.opsDiaryTimedReminds
   }, func => debounce(func, 300)).start()
 
-  // Cross-window sync (main ↔ 运维中心独立窗)：localStorage 变更时刷新内存
-  window.addEventListener('storage', (ev) => {
-    if (!ev.key) return
-    if (ev.key === opsDiaryLsKey) {
-      store.opsDiaryEntries = ls.getItemJSON(opsDiaryLsKey, [])
-    } else if (ev.key === opsDiaryEventsLsKey) {
+  // Cross-window sync (main ↔ 运维中心独立窗)：DB KV + BroadcastChannel
+  ls.subscribeKvChange((msg) => {
+    const key = msg?.key
+    if (!key) return
+    if (key === opsDiaryLsKey) {
+      const disk = ls.getItemJSON(opsDiaryLsKey, [])
+      const diskArr = Array.isArray(disk) ? disk : []
+      store.opsDiaryEntries = mergeDiaryEntryLists(
+        store.opsDiaryEntries || [],
+        diskArr
+      )
+    } else if (key === opsDiaryEventsLsKey) {
       store.opsDiaryEvents = ls.getItemJSON(opsDiaryEventsLsKey, [])
-    } else if (ev.key === opsDiaryTimedRemindsLsKey) {
+    } else if (key === opsDiaryTimedRemindsLsKey) {
       store.opsDiaryTimedReminds = ls.getItemJSON(opsDiaryTimedRemindsLsKey, [])
-    } else if (ev.key === opsUiLsKey) {
+    } else if (key === opsUiLsKey) {
       const ui = ls.getItemJSON(opsUiLsKey, {})
       store.opsUiState = ui
       if (ui.opsCenterTab) store.opsCenterTab = ui.opsCenterTab
@@ -92,7 +102,7 @@ function watchOpsLocalState (store) {
 /**
  * @param {object} store
  * @param {{ light?: boolean }} [opts] light=true for standalone Ops window —
- *   only persist ops localStorage keys, skip DB/config/title side-effects that
+ *   only persist ops DB-KV keys, skip DB/config/title side-effects that
  *   fight the main window and can crash the second renderer.
  */
 export default (store, opts = {}) => {
@@ -131,38 +141,49 @@ export default (store, opts = {}) => {
       if (!updated.length && !added.length && !removed.length && !orderChanged) {
         return store[name]
       }
-      // Update snapshot immediately before async DB writes to prevent
-      // race conditions: a second autoRun firing before the first
-      // completes would see stale oldState and re-insert the same items,
-      // causing NeDB unique constraint errors.
-      refsStatic.add('oldState-' + name, deepCopy(n) || [])
-      await Promise.all([
-        ...removed.map(item => remove(name, item.id)),
-        ...updated.map(item => update(item.id, item, name, false)),
-        added.length ? insert(name, added) : Promise.resolve()
-      ])
-      if (orderChanged) {
-        await update(
-          `${name}:order`,
-          newOrder
-        )
-      }
-      if (name === 'bookmarks') {
-        store.bookmarksMap = new Map(
-          n.map(d => [d.id, d])
-        )
-      }
-      await store.updateLastDataUpdateTime()
-      if (dbNamesForSync.includes(name)) {
-        const syncSetting = store.config.syncSetting || {}
-        const { autoSync, autoSyncInterval, autoSyncDirection } = syncSetting
-        if (autoSync && autoSyncInterval === 0) {
-          if (autoSyncDirection === 'download') {
-            await store.downloadSettingAll()
-          } else {
-            await store.uploadSettingAll()
+      // Snapshot as plain JSON (not manate Proxy) — IPC structured clone
+      // rejects Proxies with "An object could not be cloned."
+      try {
+        const plainN = toSimpleObj(n) || []
+        refsStatic.add('oldState-' + name, plainN)
+        const plainUpdated = (updated || [])
+          .map(item => toSimpleObj(item))
+          .filter(item => item && (item.id || item._id))
+        const plainAdded = (toSimpleObj(added) || [])
+          .filter(item => item && typeof item === 'object')
+        const plainOrder = (toSimpleObj(newOrder) || [])
+          .map(id => (id == null ? '' : String(id)))
+          .filter(Boolean)
+        await Promise.all([
+          ...removed.map(item => remove(name, item.id || item._id)),
+          ...plainUpdated.map(item => update(item.id || item._id, item, name, false)),
+          plainAdded.length ? insert(name, plainAdded) : Promise.resolve()
+        ])
+        if (orderChanged) {
+          await update(
+            `${name}:order`,
+            plainOrder
+          )
+        }
+        if (name === 'bookmarks') {
+          store.bookmarksMap = new Map(
+            n.map(d => [d.id, d])
+          )
+        }
+        await store.updateLastDataUpdateTime()
+        if (dbNamesForSync.includes(name)) {
+          const syncSetting = store.config.syncSetting || {}
+          const { autoSync, autoSyncInterval, autoSyncDirection } = syncSetting
+          if (autoSync && autoSyncInterval === 0) {
+            if (autoSyncDirection === 'download') {
+              await store.downloadSettingAll()
+            } else {
+              await store.uploadSettingAll()
+            }
           }
         }
+      } catch (e) {
+        console.error(`[watch] persist ${name} failed`, e)
       }
       return store[name]
     }, schedule)
@@ -185,7 +206,8 @@ export default (store, opts = {}) => {
 
   autoRun(() => {
     if (!isEmpty(store.config)) {
-      window.pre.runGlobalAsync('saveUserConfig', store.config)
+      // Must plain-clone: store.config is a live object (may be reactive).
+      window.pre.runGlobalAsync('saveUserConfig', toSimpleObj(store.config))
     }
     return store.config
   }, func => debounce(func, 100)).start()

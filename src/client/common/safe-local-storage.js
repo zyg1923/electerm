@@ -7,7 +7,10 @@ import parseJsonSafe from './parse-json-safe'
 // Values without this prefix are treated as legacy plaintext.
 const ENC_PREFIX = 'enc1:'
 
+const KV_CHANNEL = 'electerm-local-kv'
+
 let _encKey = null
+let _kvChannel = null
 
 function getKey () {
   if (_encKey !== null) return _encKey
@@ -64,21 +67,21 @@ function useDbKv () {
   )
 }
 
-function kvGetRaw (id) {
+function kvGetRaw (key) {
   try {
-    return window.pre.runSync('localKvGet', id)
+    return window.pre.runSync('localKvGet', key)
   } catch (e) {
     return null
   }
 }
 
-function kvSetRaw (id, str) {
-  window.pre.runSync('localKvSet', id, str == null ? '' : String(str))
+function kvSetRaw (key, str) {
+  window.pre.runSync('localKvSet', key, str == null ? '' : String(str))
 }
 
-function kvRemoveRaw (id) {
+function kvRemoveRaw (key) {
   try {
-    window.pre.runSync('localKvRemove', id)
+    window.pre.runSync('localKvRemove', key)
   } catch (e) {
     // ignore
   }
@@ -92,6 +95,50 @@ function kvKeysRaw () {
   }
 }
 
+function getKvChannel () {
+  if (_kvChannel) return _kvChannel
+  if (typeof BroadcastChannel === 'undefined') return null
+  try {
+    _kvChannel = new BroadcastChannel(KV_CHANNEL)
+  } catch (e) {
+    return null
+  }
+  return _kvChannel
+}
+
+function publishKvChange (key, action = 'set') {
+  const ch = getKvChannel()
+  if (!ch) return
+  try {
+    ch.postMessage({ type: 'kv', key, action, at: Date.now() })
+  } catch (e) {
+    // ignore
+  }
+}
+
+/**
+ * Cross-window KV change subscription (replaces localStorage `storage` events).
+ * @param {(msg: { type: string, key: string, action: string, at: number }) => void} handler
+ * @returns {() => void} unsubscribe
+ */
+export function subscribeKvChange (handler) {
+  const ch = getKvChannel()
+  if (!ch || typeof handler !== 'function') return () => {}
+  const onMsg = (ev) => {
+    const data = ev?.data
+    if (!data || data.type !== 'kv') return
+    handler(data)
+  }
+  ch.addEventListener('message', onMsg)
+  return () => {
+    try {
+      ch.removeEventListener('message', onMsg)
+    } catch (e) {
+      // ignore
+    }
+  }
+}
+
 function migrateFromLocalStorage (id) {
   try {
     const legacy = window.localStorage.getItem(id)
@@ -102,6 +149,33 @@ function migrateFromLocalStorage (id) {
   } catch (e) {
     return null
   }
+}
+
+/**
+ * One-shot: move any leftover localStorage keys into DB KV, then clear LS.
+ * Electron-only. Web app keeps localStorage.
+ */
+export function migrateAndPurgeLegacyLocalStorage () {
+  if (!useDbKv()) return 0
+  let n = 0
+  try {
+    const keys = Object.keys(window.localStorage)
+    for (const key of keys) {
+      try {
+        const legacy = window.localStorage.getItem(key)
+        if (legacy != null && kvGetRaw(key) == null) {
+          kvSetRaw(key, legacy)
+        }
+        window.localStorage.removeItem(key)
+        n += 1
+      } catch (e) {
+        // ignore single key
+      }
+    }
+  } catch (e) {
+    // ignore
+  }
+  return n
 }
 
 function backendGet (id) {
@@ -121,12 +195,9 @@ function backendSet (id, str) {
     return
   }
   kvSetRaw(id, str)
-  // Mirror to localStorage so other Electron windows still get `storage` events
-  try {
-    window.localStorage.setItem(id, str)
-  } catch (e) {
-    // ignore mirror failures; SQLite is source of truth
-  }
+  // Do NOT mirror to localStorage — DB is the only source of truth.
+  // Cross-window sync goes through BroadcastChannel.
+  publishKvChange(id, 'set')
 }
 
 function backendRemove (id) {
@@ -138,8 +209,9 @@ function backendRemove (id) {
   try {
     window.localStorage.removeItem(id)
   } catch (e) {
-    // ignore
+    // ignore leftover cleanup
   }
+  publishKvChange(id, 'remove')
 }
 
 // ─── Internal helper ─────────────────────────────────────────────────────────
@@ -150,14 +222,19 @@ function clear () {
     for (const key of keys) {
       if (key.startsWith(termLSPrefix)) {
         kvRemoveRaw(key)
+        publishKvChange(key, 'remove')
       }
     }
   }
-  const keys = Object.keys(window.localStorage)
-  for (const key of keys) {
-    if (key.startsWith(termLSPrefix)) {
-      window.localStorage.removeItem(key)
+  try {
+    const keys = Object.keys(window.localStorage)
+    for (const key of keys) {
+      if (key.startsWith(termLSPrefix)) {
+        window.localStorage.removeItem(key)
+      }
     }
+  } catch (e) {
+    // ignore
   }
 }
 

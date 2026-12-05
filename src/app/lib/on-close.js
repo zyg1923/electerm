@@ -47,5 +47,17 @@ exports.onClose = async function (e) {
   clearTimeout(globalState.get('timer'))
   globalState.set('win', null)
   const app = globalState.get('app')
-  app.quit && app.quit()
+  try {
+    app.quit && app.quit()
+  } catch (err) {
+    // ignore
+  }
+  // Ensure process really exits — lingering electron.exe makes next start feel "slow"
+  setTimeout(() => {
+    try {
+      process.exit(0)
+    } catch (err2) {
+      // ignore
+    }
+  }, 800)
 }

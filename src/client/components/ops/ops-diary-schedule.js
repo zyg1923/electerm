@@ -40,6 +40,8 @@ const DEFAULT_SETTINGS = {
   /** 大周是否周六上班（小周双休） */
   bigWeekWorksSaturday: true,
   markMissing: true,
+  /** Calendar badge for written-but-not-transferred diaries */
+  markUnsynced: true,
   periodRemind: {
     week: { ...DEFAULT_PERIOD, enabled: true },
     month: { ...DEFAULT_PERIOD, enabled: true },
@@ -50,7 +52,18 @@ const DEFAULT_SETTINGS = {
     week: '',
     month: '',
     season: '',
-    year: ''
+    year: '',
+    /** YYYY-MM-DD when daily unsynced toast last fired */
+    unsyncedDaily: ''
+  },
+  /**
+   * Daily diary status toast (only ONE status shown, priority):
+   * 1) 没有写日报  2) 没有同步  3) 没有审批
+   */
+  unsyncedDailyRemind: {
+    enabled: true,
+    hour: 18,
+    minute: 0
   },
   mutedDate: ''
 }
@@ -70,6 +83,10 @@ function readRaw () {
       lastFired: {
         ...DEFAULT_SETTINGS.lastFired,
         ...(parsed?.lastFired || {})
+      },
+      unsyncedDailyRemind: {
+        ...DEFAULT_SETTINGS.unsyncedDailyRemind,
+        ...(parsed?.unsyncedDailyRemind || {})
       }
     }
   } catch (e) {
@@ -93,6 +110,10 @@ export function saveScheduleSettings (partial = {}) {
     lastFired: {
       ...prev.lastFired,
       ...(partial.lastFired || {})
+    },
+    unsyncedDailyRemind: {
+      ...prev.unsyncedDailyRemind,
+      ...(partial.unsyncedDailyRemind || {})
     }
   }
   try {
@@ -297,14 +318,96 @@ export function formatUnsyncedMessage (unsynced = []) {
     const name = e.projectName || e.projectId || ''
     return `${e.date}${name ? ` · ${name}` : ''}`
   })
-  return `另有 ${unsynced.length} 条已写日报但未同步到工作台：\n${lines.join('\n')}`
+  return `以下 ${unsynced.length} 条已写日报但未同步到工作台：\n${lines.join('\n')}`
 }
 
-export function formatPeriodRemindMessage (missingKeys = [], unsynced = []) {
-  const parts = [formatMissingDaysMessage(missingKeys)]
-  const unsyncedMsg = formatUnsyncedMessage(unsynced)
-  if (unsyncedMsg) parts.push(unsyncedMsg)
-  return parts.join('\n\n')
+/** Whether this diary row still needs overtime approval. */
+export function entryNeedsOvertimeApproval (entry, settings = getScheduleSettings()) {
+  if (!entry?.overtime || !(Number(entry.overtimeHours) > 0)) return false
+  if (entry.businessTrip) {
+    // 出差：仅休息日（含法定）真实加班才要审
+    return !!getScheduleRestInfo(entry.date, settings).isRest
+  }
+  return true
+}
+
+export function entryIsUnapprovedOt (entry, settings = getScheduleSettings()) {
+  if (!entryNeedsOvertimeApproval(entry, settings)) return false
+  const pid = String(entry.overtimeProcessId || '').trim()
+  if (!pid || pid.startsWith('mock-')) return true
+  return false
+}
+
+function listUnapprovedFromEntriesByDate (entriesByDate, fromKey, toKey, settings = getScheduleSettings()) {
+  const out = []
+  for (const key of eachDateKeys(fromKey, toKey)) {
+    const list = entriesByDate instanceof Map
+      ? (entriesByDate.get(key) || [])
+      : (entriesByDate?.[key] || [])
+    for (const e of list) {
+      if (entryIsUnapprovedOt(e, settings)) out.push(e)
+    }
+  }
+  return out
+}
+
+export function formatUnapprovedMessage (unapproved = []) {
+  if (!unapproved.length) return ''
+  const lines = unapproved.map((e) => {
+    const h = Number(e.overtimeHours) || 0
+    const name = e.projectName || e.projectId || ''
+    return `${e.date}${name ? ` · ${name}` : ''}${h ? ` · 加班 ${h}h` : ''}`
+  })
+  return `以下 ${unapproved.length} 条日报需要加班审批但尚未发起：\n${lines.join('\n')}`
+}
+
+/**
+ * Pick exactly one status (priority):
+ * 1. missing 没有写日报
+ * 2. unsynced 没有同步
+ * 3. unapproved 没有审批
+ */
+export function pickDiaryStatusRemind ({
+  missingKeys = [],
+  unsynced = [],
+  unapproved = []
+} = {}) {
+  if (missingKeys.length) {
+    return {
+      status: 'missing',
+      title: '没有写日报',
+      missing: missingKeys,
+      unsynced: [],
+      unapproved: [],
+      message: formatMissingDaysMessage(missingKeys)
+    }
+  }
+  if (unsynced.length) {
+    return {
+      status: 'unsynced',
+      title: '没有同步日报',
+      missing: [],
+      unsynced,
+      unapproved: [],
+      message: formatUnsyncedMessage(unsynced)
+    }
+  }
+  if (unapproved.length) {
+    return {
+      status: 'unapproved',
+      title: '没有审批加班',
+      missing: [],
+      unsynced: [],
+      unapproved,
+      message: formatUnapprovedMessage(unapproved)
+    }
+  }
+  return null
+}
+
+export function formatPeriodRemindMessage (missingKeys = [], unsynced = [], unapproved = []) {
+  const picked = pickDiaryStatusRemind({ missingKeys, unsynced, unapproved })
+  return picked?.message || formatMissingDaysMessage([])
 }
 
 /**
@@ -331,19 +434,67 @@ export function listDuePeriodReminds (entriesByDate, now = Date.now(), settings 
     const missing = listMissingDiaryDates(range.from, range.to, entriesByDate, settings)
       .filter((k) => k <= today)
     const unsynced = listUnsyncedFromEntriesByDate(entriesByDate, range.from, range.to)
+    const unapproved = listUnapprovedFromEntriesByDate(entriesByDate, range.from, range.to, settings)
+    const picked = pickDiaryStatusRemind({ missingKeys: missing, unsynced, unapproved })
     // nothing to do → skip toast
-    if (!missing.length && !unsynced.length) continue
+    if (!picked) continue
     out.push({
       period: value,
       label,
       range,
-      missing,
-      unsynced,
+      status: picked.status,
+      missing: picked.missing,
+      unsynced: picked.unsynced,
+      unapproved: picked.unapproved,
       fireKey,
-      message: formatPeriodRemindMessage(missing, unsynced)
+      message: picked.message,
+      title: `${label}·${picked.title}`
     })
   }
   return out
+}
+
+/**
+ * Daily diary status remind — only ONE of:
+ * 没有写日报 → 没有同步 → 没有审批
+ */
+export function listDueUnsyncedDailyRemind (entriesByDate, now = Date.now(), settings = getScheduleSettings()) {
+  if (!settings.enabled) return null
+  const cfg = settings.unsyncedDailyRemind || DEFAULT_SETTINGS.unsyncedDailyRemind
+  if (cfg.enabled === false) return null
+  const date = new Date(now)
+  const today = toDateKey(date)
+  if (settings.mutedDate === today) return null
+  if (settings.lastFired?.unsyncedDaily === today) return null
+  const hm = date.getHours() * 60 + date.getMinutes()
+  const target = (Number(cfg.hour) || 18) * 60 + (Number(cfg.minute) || 0)
+  if (hm < target) return null
+  const from = (() => {
+    const d = addDays(date, -31)
+    return toDateKey(d)
+  })()
+  // 今天缺写（工作日）优先
+  const missingToday = listMissingDiaryDates(today, today, entriesByDate, settings)
+  const unsynced = listUnsyncedFromEntriesByDate(entriesByDate, from, today)
+  const unapproved = listUnapprovedFromEntriesByDate(entriesByDate, from, today, settings)
+  const picked = pickDiaryStatusRemind({
+    missingKeys: missingToday,
+    unsynced,
+    unapproved
+  })
+  if (!picked) return null
+  return {
+    period: 'unsyncedDaily',
+    label: picked.title,
+    title: picked.title,
+    status: picked.status,
+    range: { from: picked.status === 'missing' ? today : from, to: today },
+    missing: picked.missing,
+    unsynced: picked.unsynced,
+    unapproved: picked.unapproved,
+    fireKey: today,
+    message: picked.message
+  }
 }
 
 export function markPeriodRemindFired (period, fireKey) {
@@ -352,6 +503,16 @@ export function markPeriodRemindFired (period, fireKey) {
     lastFired: {
       ...s.lastFired,
       [period]: fireKey
+    }
+  })
+}
+
+export function markUnsyncedDailyRemindFired (dateKey) {
+  const s = readRaw()
+  return saveScheduleSettings({
+    lastFired: {
+      ...s.lastFired,
+      unsyncedDaily: dateKey || toDateKey(new Date())
     }
   })
 }

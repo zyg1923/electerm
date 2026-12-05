@@ -2,7 +2,7 @@
  * tabs related functions
  */
 
-import { debounce, isEqual } from 'lodash-es'
+import { debounce } from 'lodash-es'
 import {
   splitConfig,
   statusMap,
@@ -18,7 +18,7 @@ import uid from '../common/uid'
 import newTerm, { updateCount } from '../common/new-terminal.js'
 import { action } from 'manate'
 import { shouldCaptureTerminalReloadState } from '../components/terminal/ssh-reload-state.js'
-import { uniqueOpenTabTitle, resolveHistoryTitle } from '../common/unique-tab-title.js'
+import { uniqueOpenTabTitle, resolveHistoryTitle, historyIdentity } from '../common/unique-tab-title.js'
 
 function captureSshSessionState (tab, config) {
   return shouldCaptureTerminalReloadState(tab, config)
@@ -634,36 +634,42 @@ export default Store => {
     ]
     const { history } = store
     const histTitle = resolveHistoryTitle(tab) || tab.title
-    const index = history.filter(d => d.id && d.tab).findIndex(d => {
-      for (const key in tab) {
-        if (tabPropertiesExcludes.includes(key) || key === 'title') {
-          continue
-        }
-        if (!isEqual(d.tab[key], tab[key])) {
-          return false
-        }
-      }
-      return (resolveHistoryTitle(d.tab) || d.tab.title) === histTitle
+    const identity = historyIdentity(tab)
+    // Same host:port (ignore username/password) → one history row, keep latest.
+    const index = history.findIndex(d =>
+      d?.id && d.tab && historyIdentity(d.tab) === identity
+    )
+    const copiedTab = deepCopy(tab)
+    tabPropertiesExcludes.forEach(d => {
+      delete copiedTab[d]
     })
+    copiedTab.title = histTitle
     if (index === -1) {
-      const copiedTab = deepCopy(tab)
-      tabPropertiesExcludes.forEach(d => {
-        delete copiedTab[d]
-      })
-      copiedTab.title = histTitle
-      return history.unshift({
+      history.unshift({
         tab: copiedTab,
         time: Date.now(),
         count: 1,
         id: uid()
       })
+      if (history.length > maxHistory) {
+        history.pop()
+      }
+      return
     }
     const match = history[index]
     match.count = (match.count || 0) + 1
     match.time = Date.now()
+    match.tab = copiedTab
     action(function () {
       const [m] = history.splice(index, 1)
       history.unshift(m)
+      // Drop any other legacy duplicates of the same host:port
+      for (let i = history.length - 1; i >= 1; i--) {
+        if (history[i]?.tab && historyIdentity(history[i].tab) === identity) {
+          m.count = (m.count || 0) + (history[i].count || 0)
+          history.splice(i, 1)
+        }
+      }
       if (history.length > maxHistory) {
         history.pop()
       }

@@ -55,6 +55,29 @@ export default class TransportAction extends Component {
     if (this.props.transfer?.tabId && this.props.transfer.tabId !== this.tabId) {
       this.tabId = this.props.transfer.tabId
     }
+    // Tear down transport when scheduler requeues (e.g. thread count change)
+    if (
+      prevProps.inited === true &&
+      this.props.inited === false
+    ) {
+      this.abortLocalCopy()
+      try {
+        this.transport?.destroy?.({ silent: true })
+      } catch (e) {}
+      this.transport = null
+      this.started = false
+      this.onCancel = false
+      const kept = Math.max(
+        0,
+        Number(this.props.transfer?.transferred) ||
+        Number(this.props.transfer?.startFrom) ||
+        Number(this.startFrom) ||
+        0
+      )
+      if (kept > 0) {
+        this.startFrom = kept
+      }
+    }
     if (
       prevProps.inited !== this.props.inited &&
       this.props.inited === true
@@ -75,10 +98,23 @@ export default class TransportAction extends Component {
   }
 
   componentWillUnmount () {
-    this.transport && this.transport.destroy()
+    this.onCancel = true
+    this.abortLocalCopy()
+    this.transport && this.transport.destroy({ silent: true })
     this.transport = null
     this.fromFile = null
     refsTransfers.remove(this.id)
+  }
+
+  abortLocalCopy = () => {
+    const id = this.localCopyId
+    if (!id) {
+      return
+    }
+    this.localCopyId = null
+    try {
+      window.fs.abortCp?.(id)
+    } catch (e) {}
   }
 
   localCheckExist = (path) => {
@@ -399,7 +435,8 @@ export default class TransportAction extends Component {
       return
     }
     this.onCancel = true
-    this.transport && this.transport.destroy()
+    this.abortLocalCopy()
+    this.transport && this.transport.destroy({ silent: true })
     this.transport = null
     // window.store.cancelTransfer(this.props.transfer.id)
     refsStatic.get('transfer-queue')?.addToQueue(
@@ -443,9 +480,25 @@ export default class TransportAction extends Component {
       })
     }
     if (typeFrom === typeMap.local) {
-      return window.fs[operation](fromPath, finalToPath)
-        .then(this.onEnd)
+      // copyId lets cancel/unmount abortCp and release Windows locks
+      const copyId = generate()
+      this.localCopyId = copyId
+      const args = operation === fileOperationsMap.cp
+        ? [fromPath, finalToPath, copyId]
+        : [fromPath, finalToPath]
+      return window.fs[operation](...args)
+        .then((r) => {
+          this.localCopyId = null
+          if (this.onCancel) {
+            return
+          }
+          return this.onEnd(r)
+        })
         .catch(e => {
+          this.localCopyId = null
+          if (this.onCancel || e?.code === 'ABORT_ERR' || /aborted/i.test(e?.message || '')) {
+            return
+          }
           this.onEnd()
           this.onError(e)
         })
@@ -509,13 +562,14 @@ export default class TransportAction extends Component {
     }
     const cfg = window.store?.config || {}
     const fileSize = Number(fromFile?.size) || Number(transfer.size) || 0
-    const planned = planFileTransfer(cfg, fileSize)
+    const desired = Number(transfer.desiredConcurrency) || 1
+    const planned = planFileTransfer(cfg, fileSize, { desiredConcurrency: desired })
     const grant = Number(transfer.assignedConcurrency)
     const concurrency = grant > 0 ? grant : planned.threads
     const chunkSize = planned.chunkSize
-    const label = planned.chunked
+    const label = concurrency > 1
       ? `${planned.chunkSizeValue}${planned.chunkSizeUnit} × ${concurrency}`
-      : '不分片'
+      : (planned.chunked ? `${planned.chunkSizeValue}${planned.chunkSizeUnit} × 1` : '不分片')
     this.sliceInfo = {
       ...planned,
       concurrency,

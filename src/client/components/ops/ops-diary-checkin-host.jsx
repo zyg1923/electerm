@@ -9,7 +9,7 @@ import { Button, Radio, Select, message } from 'antd'
 import dayjs from 'dayjs'
 import { notification } from '../common/notification'
 import { OpsDatePicker } from './ops-date-picker'
-import { listDiaryEntries } from './ops-diary'
+import { hasDiaryUploadableContent, listDiaryEntries } from './ops-diary'
 import { toDateKey } from './ops-diary-calendar'
 import { getScheduleSettings, isDiaryWorkday } from './ops-diary-schedule'
 import { refsStatic } from '../common/ref'
@@ -30,6 +30,14 @@ import {
   snoozeCheckin,
   snoozeCheckinUntilTime
 } from './ops-diary-checkin'
+import {
+  DIARY_REMIND_PRIORITY,
+  DIARY_REMIND_TOAST_KEY,
+  enqueueDiaryRemind,
+  getActiveDiaryRemindId,
+  isDiaryRemindBusy,
+  onDiaryRemindToastClosed
+} from './ops-diary-remind-queue'
 
 const CHECKIN_HOUR_OPTIONS = Array.from({ length: 24 }, (_, i) => ({
   value: i,
@@ -223,7 +231,11 @@ function CheckinRemindBody ({
 }
 
 function closeCheckinRemind (broadcast = true) {
+  // Shared slot with 未传输/周期日报提醒
+  notification.destroy(DIARY_REMIND_TOAST_KEY, { silent: true })
+  // legacy key cleanup (older builds)
   notification.destroy(CHECKIN_REMIND_KEY, { silent: true })
+  onDiaryRemindToastClosed()
   if (broadcast) {
     broadcastCheckin({ type: 'close', key: CHECKIN_REMIND_KEY })
   }
@@ -239,84 +251,96 @@ function requestQuickWrite (dateKey) {
   store.openOpsCenter?.('diary')
 }
 
-function paintCheckinRemind ({ force = false, mirror = false } = {}) {
-  const settings = getCheckinSettings()
-  const today = toDateKey(new Date())
-  const wroteToday = (listDiaryEntries() || []).some(e => e.date === today)
-  const pastHint = getPastDueHint(settings)
-  const scheduleText = formatCheckinTime(settings)
-  const isWorkday = isDiaryWorkday(today, getScheduleSettings())
-  const customTimeRef = {
-    current: {
-      hour: settings.lastCustomHour,
-      minute: settings.lastCustomMinute
+function buildCheckinPaint ({ force = false, mirror = false } = {}) {
+  return () => {
+    const settings = getCheckinSettings()
+    const today = toDateKey(new Date())
+    const todayEntries = (listDiaryEntries() || []).filter(e => e.date === today)
+    const wroteToday = todayEntries.length > 0
+    const unsyncedToday = todayEntries.filter(e => !e.transferred && hasDiaryUploadableContent(e))
+    const pastHint = getPastDueHint(settings)
+    const scheduleText = formatCheckinTime(settings)
+    const isWorkday = isDiaryWorkday(today, getScheduleSettings())
+    const customTimeRef = {
+      current: {
+        hour: settings.lastCustomHour,
+        minute: settings.lastCustomMinute
+      }
     }
-  }
+    let tipBody = ''
+    if (!wroteToday) {
+      tipBody = `到点了（当前设定工作日 ${scheduleText}）：写一条今天的运维日志吧。`
+    } else if (unsyncedToday.length) {
+      tipBody = `今天已有日志，但有 ${unsyncedToday.length} 条尚未传输到工作台。当前设定工作日 ${scheduleText} 提醒，请打开日志页同步。`
+    } else {
+      tipBody = `今天已有日志且已传输。当前设定工作日 ${scheduleText} 提醒，也可继续补记。`
+    }
 
-  // silent: avoid onClose → broadcast close → fight with the new toast
-  notification.destroy(CHECKIN_REMIND_KEY, { silent: true })
-  notification.info({
-    message: '打卡日志提醒',
-    duration: 0,
-    key: CHECKIN_REMIND_KEY,
-    onClose: () => {
-      // X button: mark handled so poll will not immediately reopen
-      markCheckinFired()
-      broadcastCheckin({ type: 'close', key: CHECKIN_REMIND_KEY })
-    },
-    description: (
-      <CheckinRemindBody
-        tip={
-          (!isWorkday
-            ? `今天是休息日（与日报班制一致），正常不会提醒打卡；以下为预览。\n`
-            : '') +
-          (wroteToday
-            ? `今天已有日志。当前设定工作日 ${scheduleText} 提醒，也可继续补记。`
-            : `到点了（当前设定工作日 ${scheduleText}）：写一条今天的运维日志吧。`) +
-          (pastHint ? `\n${pastHint}` : '')
-        }
-        customTimeRef={customTimeRef}
-        lastSnoozeMinutes={settings.lastSnoozeMinutes}
-        onQuickWrite={() => {
-          markCheckinFired()
-          closeCheckinRemind(true)
-          requestQuickWrite(today)
-        }}
-        onMuteToday={() => {
-          muteCheckinToday()
-          closeCheckinRemind(true)
-          message.success('今日不再提醒')
-        }}
-        onSnoozePreset={(minutes) => {
-          const next = snoozeCheckin(minutes)
-          closeCheckinRemind(true)
-          message.success(`将在 ${formatRemindDateTime(next.snoozeUntil)} 再提醒`)
-        }}
-        onSnoozeCustom={({ hour, minute, dateKey }) => {
-          const next = snoozeCheckinUntilTime({ hour, minute, dateKey })
-          closeCheckinRemind(true)
-          message.success(`将在 ${formatRemindDateTime(next.snoozeUntil)} 再提醒`)
-        }}
-        onDisable={() => {
-          saveCheckinSettings({ enabled: false })
-          closeCheckinRemind(true)
-          message.success('已关闭打卡提醒，可在「打卡提醒」里重新打开')
-        }}
-      />
-    )
-  })
+    notification.info({
+      message: unsyncedToday.length ? '打卡 / 未传输提醒' : '打卡日志提醒',
+      duration: 0,
+      placement: 'bottom-right',
+      key: DIARY_REMIND_TOAST_KEY,
+      onClose: () => {
+        markCheckinFired()
+        broadcastCheckin({ type: 'close', key: CHECKIN_REMIND_KEY })
+        onDiaryRemindToastClosed()
+      },
+      description: (
+        <CheckinRemindBody
+          tip={
+            (!isWorkday
+              ? `今天是休息日（与日报班制一致），正常不会提醒打卡；以下为预览。\n`
+              : '') +
+            tipBody +
+            (pastHint ? `\n${pastHint}` : '')
+          }
+          customTimeRef={customTimeRef}
+          lastSnoozeMinutes={settings.lastSnoozeMinutes}
+          onQuickWrite={() => {
+            markCheckinFired()
+            closeCheckinRemind(true)
+            requestQuickWrite(today)
+          }}
+          onMuteToday={() => {
+            muteCheckinToday()
+            closeCheckinRemind(true)
+            message.success('今日不再提醒')
+          }}
+          onSnoozePreset={(minutes) => {
+            const next = snoozeCheckin(minutes)
+            closeCheckinRemind(true)
+            message.success(`将在 ${formatRemindDateTime(next.snoozeUntil)} 再提醒`)
+          }}
+          onSnoozeCustom={({ hour, minute, dateKey }) => {
+            const next = snoozeCheckinUntilTime({ hour, minute, dateKey })
+            closeCheckinRemind(true)
+            message.success(`将在 ${formatRemindDateTime(next.snoozeUntil)} 再提醒`)
+          }}
+          onDisable={() => {
+            saveCheckinSettings({ enabled: false })
+            closeCheckinRemind(true)
+            message.success('已关闭打卡提醒，可在「打卡提醒」里重新打开')
+          }}
+        />
+      )
+    })
 
-  // Only the originating (main) show notifies the other window — mirrors must not echo
-  if (!mirror && !force) {
-    broadcastCheckin({ type: 'show', key: CHECKIN_REMIND_KEY })
+    if (!mirror && !force) {
+      broadcastCheckin({ type: 'show', key: CHECKIN_REMIND_KEY })
+    }
   }
 }
 
 export function showCheckinRemindNotification (force = false) {
   if (!shouldShowCheckinRemind({ force })) return false
 
-  // Already visible in this window — do not destroy/recreate (that felt like "关不掉")
-  if (notification.has?.(CHECKIN_REMIND_KEY)) return false
+  const checkinId = `checkin:${toDateKey(new Date())}`
+  // Already the active shared toast
+  if (getActiveDiaryRemindId() === checkinId) return false
+  if (notification.has?.(DIARY_REMIND_TOAST_KEY) && getActiveDiaryRemindId()?.startsWith('checkin:')) {
+    return false
+  }
 
   // Short lock: avoid main + ops center both painting the same toast
   if (!force) {
@@ -332,13 +356,27 @@ export function showCheckinRemindNotification (force = false) {
     markCheckinFired()
   }
 
-  paintCheckinRemind({ force, mirror: false })
-  return true
+  const status = enqueueDiaryRemind({
+    id: checkinId,
+    kind: 'checkin',
+    priority: DIARY_REMIND_PRIORITY.checkin,
+    paint: buildCheckinPaint({ force, mirror: false })
+  })
+  return status === 'shown' || status === 'queued'
 }
 
 /** Other window mirrors an already-shown toast; never re-broadcasts. */
 function mirrorCheckinRemindNotification () {
-  paintCheckinRemind({ force: true, mirror: true })
+  // Mirror paints directly into shared slot (ops window follows main)
+  if (isDiaryRemindBusy() && getActiveDiaryRemindId()?.startsWith('checkin:')) {
+    return
+  }
+  enqueueDiaryRemind({
+    id: `checkin-mirror:${toDateKey(new Date())}`,
+    kind: 'checkin',
+    priority: DIARY_REMIND_PRIORITY.checkin,
+    paint: buildCheckinPaint({ force: true, mirror: true })
+  })
 }
 
 export default function OpsDiaryCheckinHost () {
@@ -366,9 +404,11 @@ export default function OpsDiaryCheckinHost () {
       if (!data || data.key !== CHECKIN_REMIND_KEY) return
       if (data.type === 'close') {
         // silent: do not re-broadcast onClose
+        notification.destroy(DIARY_REMIND_TOAST_KEY, { silent: true })
         notification.destroy(CHECKIN_REMIND_KEY, { silent: true })
+        onDiaryRemindToastClosed()
       } else if (data.type === 'show' && !isMain) {
-        if (!notification.has?.(CHECKIN_REMIND_KEY)) {
+        if (!notification.has?.(DIARY_REMIND_TOAST_KEY)) {
           mirrorCheckinRemindNotification()
         }
       }
@@ -382,9 +422,10 @@ export default function OpsDiaryCheckinHost () {
 
   useEffect(() => {
     if (!isMain) return undefined
+    // Fire early so check-in takes the shared slot before 未传输日报提醒
     const tick = () => showCheckinRemindNotification(false)
     const pollTimer = setInterval(tick, 30000)
-    const first = setTimeout(tick, 1200)
+    const first = setTimeout(tick, 400)
     return () => {
       clearInterval(pollTimer)
       clearTimeout(first)

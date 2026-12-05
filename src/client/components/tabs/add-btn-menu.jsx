@@ -85,12 +85,15 @@ export default function AddBtnMenu ({
     listContent = <History store={window.store} />
   }
 
+  const menuMaxHeight = Math.max(240, window.innerHeight - menuTop - 50)
   return (
     <div
       ref={menuRef}
       className={`add-menu-wrap add-menu-${menuPosition}`}
       style={{
-        maxHeight: window.innerHeight - menuTop - 50,
+        // 同时设 height + maxHeight，保证内部 flex 能算出可滚动高度
+        height: menuMaxHeight,
+        maxHeight: menuMaxHeight,
         top: menuTop,
         left: menuLeft,
         width: addPanelWidth ? addPanelWidth + 'px' : undefined
