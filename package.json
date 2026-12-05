@@ -9,6 +9,7 @@
     "build": "npm run vite-build",
     "start": "node build/bin/start.js",
     "dev": "node build/dev.js",
+    "tauri:dev": "npx --yes @tauri-apps/cli@2 dev",
     "exe": "node build/exe.js",
     "icon": "node build/bin/icon",
     "clean": "node build/bin/clean",

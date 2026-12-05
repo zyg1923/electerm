@@ -348,6 +348,13 @@ function initIpc () {
     }
     return asyncGlobals[name](...args)
   })
+  // Tauri sidecar calls the same handlers without a BrowserWindow sender.
+  exports.callAsyncIpc = (name, args = []) => {
+    if (!isExportedIpcFunc(asyncGlobals, name)) {
+      return Promise.reject(new Error('unknown ipc: ' + name))
+    }
+    return Promise.resolve(asyncGlobals[name](...(args || [])))
+  }
   ipcMain.handle('show-open-dialog-sync', async (event, ...args) => {
     const win = BrowserWindow.fromWebContents(event.sender)
     return dialog.showOpenDialogSync(win, ...args)

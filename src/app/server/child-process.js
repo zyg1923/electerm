@@ -18,8 +18,12 @@ function supportsSystemCa () {
 }
 
 module.exports = (config, env, sysLocale) => {
-  const nodeOpts = [env.NODE_OPTIONS, supportsSystemCa() ? '--use-system-ca' : '']
-    .filter(Boolean).join(' ').trim()
+  const nodeOptsList = [env.NODE_OPTIONS, supportsSystemCa() ? '--use-system-ca' : '']
+  if (!process.versions.electron) {
+    const shim = resolve(__dirname, '../../sidecar/register-original-fs.js').replace(/\\/g, '/')
+    nodeOptsList.push(`-r ${shim}`)
+  }
+  const nodeOpts = nodeOptsList.filter(Boolean).join(' ').trim()
 
   // Load system-trusted CA certificates and pass to child process
   // via NODE_EXTRA_CA_CERTS so Node.js extends its trust store natively.

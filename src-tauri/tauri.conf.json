@@ -1,0 +1,22 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "electerm",
+  "version": "0.1.0",
+  "identifier": "org.electerm.electerm.tauri",
+  "build": {
+    "beforeDevCommand": "node build/tauri-dev-frontend.js",
+    "devUrl": "http://127.0.0.1:5570",
+    "beforeBuildCommand": "node build/bin/pug.js",
+    "frontendDist": "../work/app/assets"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": false
+  }
+}

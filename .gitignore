@@ -137,3 +137,7 @@ ftp-root
 *.snap
 *.msi
 *.msix
+
+# Tauri build output
+/src-tauri/target
+/src-tauri/gen
