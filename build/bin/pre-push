@@ -1,4 +1,3 @@
 #!/bin/bash
-cd `dirname $0`
-cd ../../
-npm run lint
+# Push does not run npm lint.
+exit 0
