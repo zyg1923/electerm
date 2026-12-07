@@ -137,3 +137,7 @@ ftp-root
 *.snap
 *.msi
 *.msix
+
+# Tauri / Rust 编译产物，可重新生成
+/src-tauri/target
+/src-tauri/gen
