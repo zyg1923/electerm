@@ -23,6 +23,25 @@
     return body.result
   }
 
+  function currentWindow () {
+    var tauri = window.__TAURI__
+    if (!tauri) return null
+    if (tauri.window && tauri.window.getCurrentWindow) return tauri.window.getCurrentWindow()
+    if (tauri.webviewWindow && tauri.webviewWindow.getCurrentWebviewWindow) {
+      return tauri.webviewWindow.getCurrentWebviewWindow()
+    }
+    return null
+  }
+
+  var windowOps = {
+    minimize: 'minimize',
+    maximize: 'maximize',
+    unmaximize: 'unmaximize',
+    hideApp: 'hide',
+    showApp: 'show',
+    closeApp: 'hide'
+  }
+
   function asyncCall (name, args) {
     return fetch(base + '/async', {
       method: 'POST',
@@ -64,6 +83,13 @@
     },
     runGlobalAsync: function (name) {
       var args = Array.prototype.slice.call(arguments, 1)
+      var op = windowOps[name]
+      if (op) {
+        var win = currentWindow()
+        if (win && typeof win[op] === 'function') {
+          return Promise.resolve(win[op]())
+        }
+      }
       return asyncCall(name, args)
     },
     runSync: function (name) {

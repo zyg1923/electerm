@@ -26,15 +26,25 @@ fn start_sidecar() -> Result<(Child, u16), String> {
         .ok_or_else(|| "sidecar stdout missing".to_string())?;
     let mut reader = BufReader::new(stdout);
     let mut line = String::new();
-    reader
-        .read_line(&mut line)
-        .map_err(|e| format!("read sidecar port: {e}"))?;
-    let port = line
-        .trim()
-        .strip_prefix("ELECTERM_SIDECAR_PORT=")
-        .ok_or_else(|| format!("unexpected sidecar greeting: {line}"))?
-        .parse::<u16>()
-        .map_err(|e| format!("bad sidecar port: {e}"))?;
+    let mut port = None;
+    for _ in 0..40 {
+        line.clear();
+        let n = reader
+            .read_line(&mut line)
+            .map_err(|e| format!("read sidecar port: {e}"))?;
+        if n == 0 {
+            break;
+        }
+        if let Some(raw) = line.trim().strip_prefix("ELECTERM_SIDECAR_PORT=") {
+            port = Some(
+                raw.parse::<u16>()
+                    .map_err(|e| format!("bad sidecar port: {e}"))?,
+            );
+            break;
+        }
+        eprintln!("[sidecar] {line}");
+    }
+    let port = port.ok_or_else(|| "sidecar did not announce a port".to_string())?;
     Ok((child, port))
 }
 

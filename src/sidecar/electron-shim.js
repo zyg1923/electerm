@@ -32,11 +32,38 @@ function getPath (name) {
   return map[name] || os.tmpdir()
 }
 
+let cachedWorkArea = null
+
+function readWorkArea () {
+  if (cachedWorkArea) return cachedWorkArea
+  const fallback = { x: 0, y: 0, width: 1440, height: 900 }
+  if (process.platform !== 'win32') {
+    cachedWorkArea = fallback
+    return cachedWorkArea
+  }
+  try {
+    const out = execFileSync('powershell.exe', [
+      '-NoProfile',
+      '-NonInteractive',
+      '-Command',
+      'Add-Type -AssemblyName System.Windows.Forms; $r=[System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea; "$($r.X),$($r.Y),$($r.Width),$($r.Height)"'
+    ], { encoding: 'utf8', windowsHide: true }).trim()
+    const parts = out.split(',').map(Number)
+    if (parts[2] > 0 && parts[3] > 0) {
+      cachedWorkArea = { x: parts[0], y: parts[1], width: parts[2], height: parts[3] }
+      return cachedWorkArea
+    }
+  } catch (e) {}
+  cachedWorkArea = fallback
+  return cachedWorkArea
+}
+
 function display () {
+  const area = readWorkArea()
   return {
-    workAreaSize: { width: 1440, height: 900 },
-    workArea: { x: 0, y: 0, width: 1440, height: 900 },
-    bounds: { x: 0, y: 0, width: 1920, height: 1080 },
+    workAreaSize: { width: area.width, height: area.height },
+    workArea: { x: area.x, y: area.y, width: area.width, height: area.height },
+    bounds: { x: area.x, y: area.y, width: area.width, height: area.height },
     scaleFactor: 1
   }
 }
@@ -139,11 +166,15 @@ const electronMock = {
     showItemInFolder
   },
   clipboard,
-  safeStorage: {
-    isEncryptionAvailable: () => false,
-    encryptString: (s) => Buffer.from(String(s ?? '')),
-    decryptString: (buf) => Buffer.isBuffer(buf) ? buf.toString() : String(buf ?? '')
-  },
+  safeStorage: process.platform === 'win32'
+    ? require('./win-safe-storage')
+    : {
+        isEncryptionAvailable: () => false,
+        encryptString: (s) => Buffer.from(String(s ?? '')),
+        decryptString: () => {
+          throw new Error('safeStorage is only implemented for Windows DPAPI')
+        }
+      },
   screen: {
     getPrimaryDisplay: display,
     getDisplayMatching: display,
@@ -172,7 +203,12 @@ const electronMock = {
   Tray: function Tray () { return methodStub() },
   Notification: function Notification () { return { show () {} } },
   powerMonitor: { on () {} },
-  globalShortcut: { register () {}, unregister () {}, unregisterAll () {} },
+  globalShortcut: {
+    register () {},
+    unregister () {},
+    unregisterAll () {},
+    isRegistered () { return false }
+  },
   ipcMain: { on () {}, handle () {}, removeHandler () {} },
   webContents: { getAllWebContents: () => [] }
 }

@@ -23,13 +23,14 @@ const _ = require('./lodash.js')
 const { getStorageKey } = require('./storage-key')
 
 const isMaximized = () => {
+  const win = globalState.get('win')
+  if (!win || (typeof win.isDestroyed === 'function' && win.isDestroyed())) return false
   const {
     width: widthMax,
     height: heightMax,
     x: sx,
     y: sy
   } = getScreenSize()
-  const win = globalState.get('win')
   const { width, height, x, y } = win.getBounds()
   return widthMax === width &&
     heightMax === height &&

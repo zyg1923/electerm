@@ -263,13 +263,15 @@ function initIpc () {
       globalState.set('closeAction', closeAction)
     },
     minimize: () => {
-      globalState.get('win').minimize()
+      const win = globalState.get('win')
+      if (win && !win.isDestroyed()) win.minimize()
     },
     listItermThemes,
     maximize,
     unmaximize,
     openDevTools: () => {
-      globalState.get('win').webContents.openDevTools()
+      const win = globalState.get('win')
+      if (win && win.webContents) win.webContents.openDevTools()
     },
     setWindowSize: (update) => {
       lastStateManager.set('windowSize', update)

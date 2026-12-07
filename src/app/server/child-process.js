@@ -8,7 +8,6 @@ const { resolve } = require('path')
 const { writeFileSync, unlinkSync } = require('fs')
 const { tmpdir } = require('os')
 const { join } = require('path')
-const log = require('../common/log')
 const getSystemCAs = require('../lib/system-ca')
 
 // --use-system-ca is supported since Node.js 24.3.0
@@ -38,8 +37,9 @@ module.exports = (config, env, sysLocale) => {
   const cleanEnv = Object.assign({}, env)
   delete cleanEnv.ELECTRON_RUN_AS_NODE
 
-  // start server
-  const child = fork(resolve(__dirname, './server.js'), {
+  // stdout stays off the parent stdout. The Tauri shell reads the first
+  // ELECTERM_SIDECAR_PORT line from this process and would treat session logs as that greeting.
+  const child = fork(resolve(__dirname, './server.js'), [], {
     env: Object.assign(
       {
         LANG: `${sysLocale.replace(/-/, '_')}.UTF-8`,
@@ -53,13 +53,14 @@ module.exports = (config, env, sysLocale) => {
       },
       cleanEnv
     ),
-    cwd: process.cwd()
-  }, (error, stdout, stderr) => {
-    if (error || stderr) {
-      throw error || stderr
-    }
-    log.info(stdout)
+    cwd: process.cwd(),
+    stdio: ['ignore', 'pipe', 'inherit', 'ipc']
   })
+  if (child.stdout) {
+    child.stdout.on('data', (buf) => {
+      try { process.stderr.write(buf) } catch (e) {}
+    })
+  }
 
   if (extraCaFile) {
     child.on('exit', () => {

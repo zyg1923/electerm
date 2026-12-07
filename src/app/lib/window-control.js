@@ -35,19 +35,22 @@ exports.getScreenSize = () => {
 
 exports.maximize = () => {
   const win = globalState.get('win')
+  if (!win || win.isDestroyed()) return
   globalState.set('oldRectangle', win.getBounds())
   win.maximize()
 }
 
 exports.unmaximize = () => {
+  const win = globalState.get('win')
+  if (!win || win.isDestroyed()) return
   const oldRectangle = globalState.get('oldRectangle') || {
     width: minWindowWidth,
     height: minWindowHeight,
     x: 200,
     y: 200
   }
-  globalState.get('win').unmaximize()
-  globalState.get('win').setBounds(oldRectangle)
+  win.unmaximize()
+  win.setBounds(oldRectangle)
 }
 
 // macOS only. After switching between apps in native fullscreen, the Spaces

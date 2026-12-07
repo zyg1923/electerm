@@ -1,0 +1,21 @@
+---
+description: 本项目全部配置必须存 DB，禁止浏览器/本地 Web 存储
+alwaysApply: true
+---
+
+# 配置存储（仅 practice/electerm）
+
+- **所有配置与可导出用户数据一律写入 DB**（SQLite/NeDB / `dbAction` / `localKv` 等 Electron 持久层）。
+- **禁止**用 `localStorage`、`sessionStorage`、Cookie、IndexedDB、或其它浏览器存储保存业务配置。
+- 新增功能不得再写 `safe-local-storage` / `window.localStorage` 作为落盘；若碰到旧代码，**迁移到 DB 并清空旧键**。
+- 配置须支持 **导出 / 导入**，方便拷给其他人。
+- 临时 UI 状态（未提交的输入、滚动位置）可仅内存；一旦需要跨会话保留 → 必须进 DB。
+
+```js
+// ❌ BAD
+localStorage.setItem('sftp-file-meta-v1', json)
+sessionStorage.setItem('ui-config', json)
+
+// ✅ GOOD
+await update('sftpFileMeta', payload) // 或项目约定的 db / localKv 封装
+```

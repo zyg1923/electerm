@@ -5,30 +5,43 @@
   </component>
   <component name="ChangeListManager">
     <list default="true" id="41630144-c123-4a86-870c-ce91bf9e1ab7" name="更改" comment="1">
-      <change beforePath="$PROJECT_DIR$/.idea/electerm.iml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/electerm.iml" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/app/common/constants.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/app/common/constants.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/app/server/session-sftp.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/app/server/session-sftp.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/common/constants.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/common/constants.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/ops/machine-status-engine.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/ops/machine-status-engine.js" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/app/common/default-setting.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/app/common/default-setting.js" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/app/lib/fs.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/app/lib/fs.js" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/app/lib/ipc-sync.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/app/lib/ipc-sync.js" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/app/server/transfer.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/app/server/transfer.js" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/client/common/default-setting.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/common/default-setting.js" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/client/common/transfer-chunk.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/common/transfer-chunk.js" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/client/components/bookmark-form/bookmark-form.styl" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/bookmark-form/bookmark-form.styl" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/client/components/bookmark-form/form-renderer.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/bookmark-form/form-renderer.jsx" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/client/components/file-transfer/transfer-queue.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/file-transfer/transfer-queue.jsx" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/client/components/file-transfer/transfer.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/file-transfer/transfer.jsx" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/client/components/file-transfer/transports-action-store.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/file-transfer/transports-action-store.jsx" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/src/client/components/ops/ops-center.styl" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/ops/ops-center.styl" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/client/components/ops/ops-diary-checkin-host.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/ops/ops-diary-checkin-host.jsx" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/client/components/ops/ops-diary-io.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/ops/ops-diary-io.js" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/src/client/components/ops/ops-diary-panel.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/ops/ops-diary-panel.jsx" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/src/client/components/ops/ops-diary-schedule-host.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/ops/ops-diary-schedule-host.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/ops/ops-diary-sync.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/ops/ops-diary-sync.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/ops/ops-diary.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/ops/ops-diary.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/ops/ops-file-editor.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/ops/ops-file-editor.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/ops/ops-vi.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/ops/ops-vi.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/ops/ops-workbench-api.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/ops/ops-workbench-api.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/ops/path-field.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/ops/path-field.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/remote-monitor/monitor-model.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/remote-monitor/monitor-model.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/remote-monitor/session-monitor.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/remote-monitor/session-monitor.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/sftp/file-hover-tip.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/sftp/file-hover-tip.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/sftp/file-info-modal.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/sftp/file-info-modal.jsx" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/client/components/ops/ops-diary-schedule.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/ops/ops-diary-schedule.js" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/client/components/setting-panel/setting-common.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/setting-panel/setting-common.jsx" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/src/client/components/sftp/file-item.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/sftp/file-item.jsx" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/client/components/sftp/file-tree-ui.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/sftp/file-tree-ui.jsx" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/client/components/sftp/list-table-ui.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/sftp/list-table-ui.jsx" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/src/client/components/sftp/sftp-entry.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/sftp/sftp-entry.jsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/sftp/sftp.styl" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/sftp/sftp.styl" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/client/components/terminal/mixins/term-init.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/terminal/mixins/term-init.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/test/unit-ci/remote-monitor-model.spec.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/test/unit-ci/remote-monitor-model.spec.js" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/client/components/sftp/speed-search.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/sftp/speed-search.js" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/client/components/shortcuts/shortcuts-defaults.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/shortcuts/shortcuts-defaults.js" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/client/components/sidebar/history.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/sidebar/history.jsx" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/client/components/sidebar/transfer-center.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/sidebar/transfer-center.jsx" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/client/components/tabs/tab.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/tabs/tab.jsx" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/client/components/terminal/clear-marks.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/terminal/clear-marks.js" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/client/components/terminal/mixins/term-context-menu.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/terminal/mixins/term-context-menu.jsx" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/client/components/tree-list/tree-item-op.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/tree-list/tree-item-op.jsx" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/client/components/tree-list/tree-list-item.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/tree-list/tree-list-item.jsx" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/client/components/tree-list/tree-list-row.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/tree-list/tree-list-row.jsx" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/client/components/tree-list/tree-list.jsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/tree-list/tree-list.jsx" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/client/components/tree-list/tree-list.styl" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/components/tree-list/tree-list.styl" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/client/entry/basic.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/entry/basic.js" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/client/store/transfer-list.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/client/store/transfer-list.js" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -64,6 +77,9 @@
         <option name="userSettingsFile" value="F:\job\idea\maven\conf\settings.xml" />
       </MavenGeneralSettings>
     </option>
+  </component>
+  <component name="PackageJsonUpdateNotifier">
+    <dismissed value="$PROJECT_DIR$/package.json" />
   </component>
   <component name="ProjectCodeStyleSettingsMigration">
     <option name="version" value="2" />
@@ -178,6 +194,9 @@
       <workItem from="1792748535187" duration="910000" />
       <workItem from="1792804682226" duration="4380000" />
       <workItem from="1793328367183" duration="5149000" />
+      <workItem from="1793700039934" duration="895000" />
+      <workItem from="1793759787967" duration="1888000" />
+      <workItem from="1793849947161" duration="25531000" />
     </task>
     <task id="LOCAL-00001" summary="1">
       <option name="closed" value="true" />
@@ -187,7 +206,23 @@
       <option name="project" value="LOCAL" />
       <updated>1790057216852</updated>
     </task>
-    <option name="localTasksCounter" value="2" />
+    <task id="LOCAL-00002" summary="1">
+      <option name="closed" value="true" />
+      <created>1793700204450</created>
+      <option name="number" value="00002" />
+      <option name="presentableId" value="LOCAL-00002" />
+      <option name="project" value="LOCAL" />
+      <updated>1793700204450</updated>
+    </task>
+    <task id="LOCAL-00003" summary="1">
+      <option name="closed" value="true" />
+      <created>1793700218217</created>
+      <option name="number" value="00003" />
+      <option name="presentableId" value="LOCAL-00003" />
+      <option name="project" value="LOCAL" />
+      <updated>1793700218217</updated>
+    </task>
+    <option name="localTasksCounter" value="4" />
     <servers />
   </component>
   <component name="TypeScriptGeneratedFilesManager">
