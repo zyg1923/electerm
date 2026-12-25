@@ -15,15 +15,14 @@
  */
 
 const { execSync } = require('child_process')
-const { resolve, dirname } = require('path')
+const { resolve } = require('path')
 const {
   existsSync,
   readdirSync,
-  cpSync,
-  mkdirSync,
   writeFileSync
 } = require('fs')
 const os = require('os')
+const { prepareNativeModules } = require('./prepare-native')
 
 const root = resolve(__dirname, '..')
 const forceRebuild = process.env.EXE_REBUILD === '1'
@@ -45,66 +44,6 @@ function getElectronVersion () {
     return require(resolve(root, 'node_modules/electron/package.json')).version
   } catch (e) {
     return '42.8.1'
-  }
-}
-
-/**
- * Download Electron ABI prebuilds into work/app native modules.
- * Falls back to copying from repo root node_modules when available.
- */
-function prepareNativeModules (electronVer) {
-  const mods = [
-    '@serialport/bindings-cpp',
-    'node-pty'
-  ]
-  for (const mod of mods) {
-    const workMod = resolve(root, 'work/app/node_modules', mod)
-    const rootMod = resolve(root, 'node_modules', mod)
-    if (!existsSync(workMod)) {
-      console.log(`[exe] skip native (missing in work/app): ${mod}`)
-      continue
-    }
-    console.log(`[exe] prepare native ${mod} for electron@${electronVer}`)
-    let ok = false
-    try {
-      execSync(
-        `npx --yes prebuild-install -r electron -t ${electronVer} --verbose`,
-        {
-          cwd: workMod,
-          stdio: 'inherit',
-          env: {
-            ...process.env,
-            npm_config_build_from_source: 'false'
-          },
-          windowsHide: true,
-          shell: true
-        }
-      )
-      ok = true
-      console.log(`[exe] prebuild-install ok: ${mod}`)
-    } catch (e) {
-      console.warn(`[exe] prebuild-install failed: ${mod}`)
-    }
-    if (!ok && existsSync(rootMod)) {
-      try {
-        // Copy already-built artifacts from root (dev Electron often rebuilt these)
-        for (const sub of ['build', 'prebuilds', 'lib']) {
-          const from = resolve(rootMod, sub)
-          const to = resolve(workMod, sub)
-          if (existsSync(from)) {
-            mkdirSync(dirname(to), { recursive: true })
-            cpSync(from, to, { recursive: true, force: true })
-            console.log(`[exe] copied ${mod}/${sub} from root node_modules`)
-            ok = true
-          }
-        }
-      } catch (e) {
-        console.warn(`[exe] copy from root failed: ${mod}`, e.message)
-      }
-    }
-    if (!ok) {
-      console.warn(`[exe] WARN: ${mod} may be broken in the installer (no prebuild / no VS)`)
-    }
   }
 }
 
@@ -145,10 +84,19 @@ const rebuildFlag = forceRebuild
   ? '-c.npmRebuild=true'
   : '-c.npmRebuild=false'
 
+// Reuse local node_modules/electron/dist (no GitHub download) when present.
+// electron-builder.json publish channel uses ${env.WORKFLOW_NAME}; define it
+// locally and disable publishing so a local build never needs CI env.
+const localElectronDist = resolve(root, 'node_modules/electron/dist')
+const electronDistFlags = existsSync(resolve(localElectronDist, 'electron.exe'))
+  ? `-c.electronDist=node_modules/electron/dist -c.electronVersion=${electronVer}`
+  : ''
+process.env.WORKFLOW_NAME = process.env.WORKFLOW_NAME || 'local'
+
 try {
   run(
     'electron-builder nsis',
-    `${builderCmd} --win nsis --config ${config} ${rebuildFlag}`
+    `${builderCmd} --win nsis --publish never --config ${config} ${rebuildFlag} ${electronDistFlags}`
   )
 } catch (e) {
   if (forceRebuild) throw e

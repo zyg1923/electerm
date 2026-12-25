@@ -776,3 +776,66 @@
     margin-top 2px
     white-space pre-wrap
     word-break break-word
+
+.ops-diary-report-hours
+  font-weight 600
+
+.ops-diary-report-both
+  color #d48806
+  font-weight 600
+
+.ops-diary-export-text
+  font-family Consolas, 'Courier New', monospace
+  white-space pre-wrap
+
+.ops-diary-report-brief
+  padding 0
+  height auto
+  max-width 100%
+  width 100%
+  white-space nowrap
+  overflow hidden
+  text-overflow ellipsis
+  text-align left
+  display inline-block
+
+.ops-diary-export-project
+  display inline-block
+  max-width 100%
+  overflow hidden
+  text-overflow ellipsis
+  white-space nowrap
+  vertical-align bottom
+
+.ops-diary-date-cell
+  line-height 1.35
+  white-space nowrap
+
+.ops-diary-date-lunar
+  font-size 12px
+  opacity 0.7
+
+.ops-diary-col-resize
+  position absolute
+  top 0
+  right 0
+  width 6px
+  height 100%
+  cursor col-resize
+  user-select none
+  z-index 2
+  &:hover
+    background rgba(22, 119, 255, 0.35)
+
+body.ops-diary-col-resizing
+  cursor col-resize !important
+  user-select none !important
+  *
+    cursor col-resize !important
+
+.ops-diary-report-full
+  white-space pre-wrap
+  word-break break-word
+  max-height 60vh
+  overflow auto
+  line-height 1.6

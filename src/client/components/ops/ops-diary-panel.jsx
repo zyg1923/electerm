@@ -37,12 +37,81 @@ import {
   formatChineseDate,
   formatChineseDateShort,
   formatDateTime,
+  getChineseWeekName,
   getLunarLabel,
   getRestInfo,
   getSolarTerm,
   toDateKey
 } from './ops-diary-calendar'
 import { getDayObservances } from './ops-diary-festivals'
+
+function DiaryResizableTitle (props) {
+  const { onResize, width, children, ...rest } = props
+  if (!width || !onResize) {
+    return <th {...rest}>{children}</th>
+  }
+  return (
+    <th {...rest} style={{ ...(rest.style || {}), position: 'relative', width }}>
+      {children}
+      <span
+        className='ops-diary-col-resize'
+        onClick={(e) => e.stopPropagation()}
+        onMouseDown={(e) => {
+          e.preventDefault()
+          e.stopPropagation()
+          const startX = e.clientX
+          const startW = width
+          const move = (ev) => {
+            onResize(Math.max(56, startW + ev.clientX - startX))
+          }
+          const up = () => {
+            window.removeEventListener('mousemove', move)
+            window.removeEventListener('mouseup', up)
+            document.body.classList.remove('ops-diary-col-resizing')
+          }
+          document.body.classList.add('ops-diary-col-resizing')
+          window.addEventListener('mousemove', move)
+          window.addEventListener('mouseup', up)
+        }}
+      />
+    </th>
+  )
+}
+
+function diaryColWidth (widths, key, fallback) {
+  return Number(widths?.[key]) > 0 ? Number(widths[key]) : fallback
+}
+
+function withDiaryColResize (columns, widths, setWidths) {
+  return columns.map((col) => {
+    const key = String(col.key || col.dataIndex || col.title || 'col')
+    const width = diaryColWidth(widths, key, col.width || 120)
+    return {
+      ...col,
+      key,
+      width,
+      onHeaderCell: () => ({
+        width,
+        onResize: (next) => setWidths(prev => ({ ...prev, [key]: next }))
+      })
+    }
+  })
+}
+
+function diaryTableScrollX (columns, extra = 0) {
+  return columns.reduce((n, col) => n + (Number(col.width) || 120), extra)
+}
+
+function renderDiaryDateCell (date) {
+  const week = String(getChineseWeekName(date) || '').replace('星期', '周')
+  const lunar = getLunarLabel(date)
+  return (
+    <div className='ops-diary-date-cell'>
+      <div>{date}{week ? ` ${week}` : ''}</div>
+      {lunar && lunar !== '-' ? <div className='ops-diary-date-lunar'>{lunar}</div> : null}
+    </div>
+  )
+}
 import {
   createTimedRemind,
   disableTimedRemind,
@@ -114,6 +183,8 @@ import {
   pickDefaultCopyUsers,
   pickDefaultDeptHead,
   describeApprovalStatus,
+  approvalLifecycle,
+  withdrawApprovalProcess,
   saveLastCopyUsers,
   saveLastDeptHead,
   submitLeaveApproval,
@@ -131,6 +202,17 @@ import {
   getDiaryImportFields,
   parseDiaryFile
 } from './ops-diary-io'
+import {
+  buildDiaryExportText,
+  diaryBrief,
+  diaryFullText,
+  formatRangeLabel,
+  listDiaryInRange,
+  listMonthAttendance,
+  mondayOf,
+  sumHours,
+  weekRange
+} from './ops-diary-report'
 import {
   formatCheckinTime,
   formatNextCheckinLabel,
@@ -223,6 +305,18 @@ function DiaryPanelInner () {
   const [projects, setProjects] = useState(() => listDiaryProjects())
   const [projectsLoading, setProjectsLoading] = useState(false)
   const [projectModalOpen, setProjectModalOpen] = useState(false)
+  const [reportOpen, setReportOpen] = useState(false)
+  const [reportMonth, setReportMonth] = useState(() => dayjs())
+  const [reportRange, setReportRange] = useState(() => [dayjs().startOf('month'), dayjs().endOf('month')])
+  const [reportFull, setReportFull] = useState(null)
+  const [exportOpen, setExportOpen] = useState(false)
+  const [exportSelectedIds, setExportSelectedIds] = useState([])
+  /** week: Monday–Sunday around exportAnchor; custom: exportCustom range */
+  const [exportMode, setExportMode] = useState('week')
+  const [exportAnchor, setExportAnchor] = useState(() => dayjs())
+  const [exportCustom, setExportCustom] = useState(null)
+  const [reportColWidths, setReportColWidths] = useState({})
+  const [exportColWidths, setExportColWidths] = useState({})
   const [editingProject, setEditingProject] = useState(null)
   const [transferringId, setTransferringId] = useState(null)
   const [deptUsers, setDeptUsers] = useState(() => listLocalDeptUsers())
@@ -529,6 +623,13 @@ function DiaryPanelInner () {
   /** 需要加班审批但尚未发起（无真实 processId） */
   function isUnapprovedOt (row) {
     return entryIsUnapprovedOt(row, scheduleSettings)
+  }
+
+  /** 请假已填但尚未发起审批（无真实 processId） */
+  function isUnapprovedLeave (row) {
+    if (!row?.leave || !(Number(row.leaveHours) > 0)) return false
+    const pid = String(row.leaveProcessId || '')
+    return !pid || pid.startsWith('mock-')
   }
 
   /** 出差场景下的免审（路上不加班，或工作日加班） */
@@ -944,7 +1045,7 @@ function DiaryPanelInner () {
   }
 
   /** 已存在审批 → 确认是否重新发起（Enter 确认 / Esc 取消） */
-  function confirmReissueApproval ({ kind, label, existed, onConfirm }) {
+  function confirmReissueApproval ({ kind, label, existed, hint, onConfirm }) {
     const vars = existed.variables || {}
     const statusLabel = existed.statusLabel || describeApprovalStatus(existed) || '已存在'
     const lines = [
@@ -957,7 +1058,7 @@ function DiaryPanelInner () {
       vars.reason ? `事由：${String(vars.reason).slice(0, 120)}` : ''
     ].filter(Boolean)
     CustomModal.confirm({
-      title: `已检测到${label}`,
+      title: hint ? `${label}有冲突` : `已检测到${label}`,
       enterConfirm: true,
       okText: '重新发起',
       cancelText: '取消',
@@ -968,7 +1069,7 @@ function DiaryPanelInner () {
         React.createElement(
           'div',
           { style: { marginBottom: 8 } },
-          `当天已有${label}（含已办结/可能已撤销的记录）。是否用当前填写内容重新发起？`
+          hint || `当天已有${label}（含已办结/可能已撤销的记录）。是否用当前填写内容重新发起？`
         ),
         React.createElement(
           'pre',
@@ -1148,36 +1249,51 @@ function DiaryPanelInner () {
     return { ok, fail }
   }
 
-  /** 一键审核：仅当前月「未审核」加班逐条发起 */
+  /**
+   * 一键审核：仅当前月「未审核」的加班 + 请假，逐条发起。
+   * 同一天既请假又加班会各发一次（两条独立流程）。
+   */
   async function batchApproveUnapprovedOt (entries) {
     const { label } = currentPanelMonthRange()
-    const list = (entries || []).filter(e => isUnapprovedOt(e))
-    if (!list.length) {
-      message.info(`${label}没有需要发起的加班审批`)
+    const otList = (entries || []).filter(e => isUnapprovedOt(e))
+    const leaveList = entriesInPanelMonth(all).filter(e => isUnapprovedLeave(e))
+    if (!otList.length && !leaveList.length) {
+      message.info(`${label}没有需要发起的加班/请假审批`)
       return
     }
     await ensureDeptUsers()
     const head = deptUsers.find(u => String(u.id) === String(deptHeadId)) || getLastDeptHead()
     if (!head?.id && !deptHeadId) {
-      message.warning('请先选择部门负责人（打开任意加班日志编辑并选负责人后即可一键审核）')
+      message.warning('请先选择部门负责人（打开任意加班/请假日志编辑并选负责人后即可一键审核）')
       return
     }
     setApprovalLoading('ot-batch')
-    let ok = 0
-    let fail = 0
-    let skip = 0
+    const stat = {
+      ot: { ok: 0, skip: 0, fail: 0 },
+      leave: { ok: 0, skip: 0, fail: 0 }
+    }
+    const count = (kind, r) => {
+      if (r === 'ok') stat[kind].ok += 1
+      else if (r === 'skip') stat[kind].skip += 1
+      else stat[kind].fail += 1
+    }
     try {
-      for (const e of list) {
+      for (const e of otList) {
         const live = listDiaryEntries().find(x => x.id === e.id) || e
-        const r = await runOvertimeApproval(live, { quiet: true, manageLoading: false })
-        if (r === 'ok') ok += 1
-        else if (r === 'skip') skip += 1
-        else fail += 1
+        count('ot', await runOvertimeApproval(live, { quiet: true, manageLoading: false }))
       }
+      for (const e of leaveList) {
+        const live = listDiaryEntries().find(x => x.id === e.id) || e
+        count('leave', await runLeaveApproval(live, { quiet: true, manageLoading: false }))
+      }
+      const ok = stat.ot.ok + stat.leave.ok
+      const fail = stat.ot.fail + stat.leave.fail
+      const skip = stat.ot.skip + stat.leave.skip
+      const detail = `加班 ${stat.ot.ok}、请假 ${stat.leave.ok}`
       if (ok && !fail) {
-        message.success(`${label}一键审核完成：已发起 ${ok} 条加班审批`)
+        message.success(`${label}一键审核完成：已发起 ${detail}`)
       } else if (ok || fail) {
-        message.warning(`${label}一键审核结束：成功 ${ok}，跳过 ${skip}，失败 ${fail}`)
+        message.warning(`${label}一键审核结束：成功（${detail}），跳过 ${skip}，失败 ${fail}`)
       } else {
         message.info(`${label}一键审核：跳过 ${skip} 条`)
       }
@@ -1186,16 +1302,25 @@ function DiaryPanelInner () {
     }
   }
 
-  async function runLeaveApproval (entry) {
+  /**
+   * 发起请假审批。
+   * quiet：批量场景不弹提示；已存在同日请假申请时只关联，不自动撤销、不弹确认。
+   * 手动发起时：已撤销/已办结先提醒冲突；仍在进行中则先撤销再重新发起。
+   * @returns {'ok'|'skip'|'fail'|'need-head'}
+   */
+  async function runLeaveApproval (entry, {
+    quiet = false,
+    manageLoading = true
+  } = {}) {
     if (!entry?.leave || !(Number(entry.leaveHours) > 0)) {
-      message.warning('请先填写请假时长')
-      return
+      if (!quiet) message.warning('请先填写请假时长')
+      return 'fail'
     }
     const head = deptUsers.find(u => String(u.id) === String(deptHeadId)) || pickDefaultDeptHead()
     if (!head?.id && !deptHeadId) {
-      message.warning('请先选择部门负责人')
+      if (!quiet) message.warning('请先选择部门负责人')
       await ensureDeptUsers()
-      return
+      return 'need-head'
     }
     const step1_user = String(deptHeadId || head.id)
     const step1_userName = head?.name || getLastDeptHead()?.name || ''
@@ -1212,33 +1337,57 @@ function DiaryPanelInner () {
     }
 
     const doSubmit = async (force = false) => {
-      setApprovalLoading('leave')
+      if (manageLoading) setApprovalLoading('leave')
       try {
         const r = await submitLeaveApproval(entry, overrides, { force })
         if (r.existed && !force) {
           applyApprovalResult(entry, r, 'leave')
+          if (quiet) return 'skip'
+          const life = approvalLifecycle(r)
+          if (life === 'active') {
+            const withdrawn = await withdrawApprovalProcess(r.processInstanceId)
+            if (withdrawn?.alreadyClosed) {
+              confirmReissueApproval({
+                kind: 'leave',
+                label: '请假申请',
+                existed: r,
+                hint: '原请假申请已经结束或撤销，和这次重新发起冲突。是否用当前填写内容重新发起？',
+                onConfirm: () => doSubmit(true)
+              })
+              return 'ok'
+            }
+            message.info('原请假申请还在审批中，已帮你撤销，正在重新发起')
+            return doSubmit(true)
+          }
           confirmReissueApproval({
             kind: 'leave',
             label: '请假申请',
             existed: r,
+            hint: life === 'finished'
+              ? '当天已有办结的请假申请，和这次重新发起冲突。是否用当前填写内容重新发起？'
+              : '原请假申请已撤销或已结束，和这次重新发起冲突。是否用当前填写内容重新发起？',
             onConfirm: () => doSubmit(true)
           })
-          return
+          return 'ok'
         }
         applyApprovalResult(entry, r, 'leave')
-        message.success(
-          force
-            ? `已重新发起请假申请${r.processInstanceId ? `（id ${r.processInstanceId}）` : ''}`
-            : (r.msg || '已发起请假申请')
-        )
+        if (!quiet) {
+          message.success(
+            force
+              ? `已重新发起请假申请${r.processInstanceId ? `（id ${r.processInstanceId}）` : ''}`
+              : (r.msg || '已发起请假申请')
+          )
+        }
+        return 'ok'
       } catch (e) {
-        if (e?.message) message.warning(e.message)
+        if (!quiet && e?.message) message.warning(e.message)
+        return 'fail'
       } finally {
-        setApprovalLoading('')
+        if (manageLoading) setApprovalLoading('')
       }
     }
 
-    await doSubmit(false)
+    return doSubmit(false)
   }
 
   function refreshProjects () {
@@ -1404,6 +1553,10 @@ function DiaryPanelInner () {
       leave: !!source.leave,
       leaveHours: clampDiaryHours(source.leaveHours, source.leave ? 8 : 0),
       leaveType: source.leaveType || (source.leave ? '事假' : ''),
+      // 与加班事由一致：没填过就带日志正文，可再改
+      leaveReason: source.leave
+        ? (source.leaveReason || String(source.content || source.title || '').trim())
+        : '',
       overtime,
       overtimeHours,
       compLeave: !!source.compLeave,
@@ -1575,6 +1728,21 @@ function DiaryPanelInner () {
 
   function onSave () {
     saveEditingAndClose({ quiet: false })
+  }
+
+  /**
+   * 右上角 X / 点遮罩：有内容 → 自动保存再关；
+   * 标题和内容都空（空白新建）→ 直接关闭，不再弹「请填写标题或内容」卡住。
+   */
+  function onDismissEditor () {
+    if (!editing) return
+    const empty = !String(editing.title || '').trim() &&
+      !String(editing.content || '').trim()
+    if (empty) {
+      discardEditing()
+      return
+    }
+    saveEditingAndClose({ quiet: true })
   }
 
   async function onSaveAndSync () {
@@ -1841,8 +2009,11 @@ function DiaryPanelInner () {
       ? dayEntries.filter(e => !e.transferred && hasDiaryUploadableContent(e)).length
       : 0
     const unsynced = !missing && unsyncedCount > 0
-    const unapprovedCount = dayEntries.filter(e => isUnapprovedOt(e)).length
+    const unapprovedOtCount = dayEntries.filter(e => isUnapprovedOt(e)).length
+    const unapprovedLeaveCount = dayEntries.filter(e => isUnapprovedLeave(e)).length
+    const unapprovedCount = unapprovedOtCount + unapprovedLeaveCount
     const unapproved = !missing && unapprovedCount > 0
+    const unapprovedLabel = unapprovedLeaveCount && !unapprovedOtCount ? '未审批' : '未审核'
     const observances = getDayObservances(key, getSolarTerm)
     const observeLabel = observances[0] || ''
     const observeTitle = observances.length ? observances.join(' · ') : ''
@@ -1932,8 +2103,11 @@ function DiaryPanelInner () {
               )
             : unapproved
               ? (
-                <div className='ops-diary-cell-unapproved' title={`${unapprovedCount} 条加班尚未发起审批`}>
-                  未审核{unapprovedCount > 1 ? `×${unapprovedCount}` : ''}
+                <div
+                  className='ops-diary-cell-unapproved'
+                  title={`${unapprovedOtCount ? `${unapprovedOtCount} 条加班尚未发起审批` : ''}${unapprovedOtCount && unapprovedLeaveCount ? '；' : ''}${unapprovedLeaveCount ? `${unapprovedLeaveCount} 条请假尚未发起审批` : ''}`}
+                >
+                  {unapprovedLabel}{unapprovedCount > 1 ? `×${unapprovedCount}` : ''}
                 </div>
                 )
             : (
@@ -1957,12 +2131,36 @@ function DiaryPanelInner () {
     <div className='ops-diary-panel'>
       <Space wrap className='mg1b'>
         <Button type='primary' onClick={openNew}>新建日志</Button>
+        <Button
+          onClick={() => {
+            const month = panelDate || dayjs()
+            setReportMonth(month)
+            setReportRange([month.startOf('month'), month.endOf('month')])
+            setReportFull(null)
+            setReportOpen(true)
+          }}
+        >
+          请假 加班报告
+        </Button>
+        <Button
+          onClick={() => {
+            setExportMode('week')
+            setExportAnchor(dayjs())
+            setExportCustom(null)
+            setExportSelectedIds([])
+            setExportOpen(true)
+          }}
+        >
+          导出日报
+        </Button>
         {(() => {
           const month = currentPanelMonthRange()
           const monthList = entriesInPanelMonth(all)
           const unsyncedList = monthList.filter(e => !e.transferred && hasDiaryUploadableContent(e))
           const unapprovedList = monthList.filter(e => isUnapprovedOt(e))
-          if (!unsyncedList.length && !unapprovedList.length) return null
+          const unapprovedLeaveCount = monthList.filter(e => isUnapprovedLeave(e)).length
+          const unapprovedTotal = unapprovedList.length + unapprovedLeaveCount
+          if (!unsyncedList.length && !unapprovedTotal) return null
           return (
             <>
               {unsyncedList.length
@@ -1979,16 +2177,19 @@ function DiaryPanelInner () {
                   </Button>
                   )
                 : null}
-              {unapprovedList.length
+              {unapprovedTotal
                 ? (
                   <Button
                     danger
                     loading={approvalLoading === 'ot-batch'}
                     disabled={transferringId === 'batch'}
                     onClick={() => batchApproveUnapprovedOt(unapprovedList)}
-                    title={`仅 ${month.label}：对未审核加班按默认起止发起审批`}
+                    title={`仅 ${month.label}：未审核加班 ${unapprovedList.length} 条（按默认起止）+ 未审核请假 ${unapprovedLeaveCount} 条。待审：${[
+                      ...unapprovedList.map(e => `${e.date} 加班`),
+                      ...monthList.filter(e => isUnapprovedLeave(e)).map(e => `${e.date} 请假`)
+                    ].join('、') || '无'}`}
                   >
-                    一键审核（{month.label}·{unapprovedList.length}）
+                    一键审核（{month.label}·{unapprovedTotal}条）
                   </Button>
                   )
                 : null}
@@ -2226,13 +2427,15 @@ function DiaryPanelInner () {
                     : (isUnapprovedOt(e)
                         ? <Tag color='orange' title='加班需审批但尚未发起'>未审核</Tag>
                         : null)}
-                  {e.leaveProcessId
+                  {e.leaveProcessId && !String(e.leaveProcessId).startsWith('mock-')
                     ? (
                       <Tag color='purple' title={e.leaveProcessId}>
                         请假审批{e.leaveApplyStatus === 'mock' ? '·模拟' : ''} · {String(e.leaveProcessId).slice(-6)}
                       </Tag>
                       )
-                    : null}
+                    : (isUnapprovedLeave(e)
+                        ? <Tag color='orange' title='请假需审批但尚未发起'>未审批</Tag>
+                        : null)}
                 </div>
                 {e.remarks
                   ? <div className='ops-diary-card-body font12' style={{ opacity: 0.8 }}>备注：{e.remarks}</div>
@@ -2260,6 +2463,19 @@ function DiaryPanelInner () {
                         title='按默认加班起止时间一键发起审批'
                       >
                         一键审核
+                      </Button>
+                      )
+                    : null}
+                  {isUnapprovedLeave(e)
+                    ? (
+                      <Button
+                        size='small'
+                        danger
+                        loading={approvalLoading === 'leave' || approvalLoading === 'ot-batch'}
+                        onClick={() => runLeaveApproval(e)}
+                        title='按默认请假起止时间发起请假申请'
+                      >
+                        请假申请
                       </Button>
                       )
                     : null}
@@ -2394,19 +2610,32 @@ function DiaryPanelInner () {
           },
           {
             title: '审批',
-            width: 100,
+            width: 160,
             render: (_, r) => {
+              const leaveReal = r.leaveProcessId && !String(r.leaveProcessId).startsWith('mock-')
+              const tags = []
               if (r.overtimeProcessId) {
-                return (
-                  <Tag color='volcano' title={r.overtimeProcessId}>
-                    已发起{r.overtimeApplyStatus === 'mock' ? '·模拟' : ''}
+                tags.push(
+                  <Tag key='ot' color='volcano' title={r.overtimeProcessId}>
+                    加班已发起{r.overtimeApplyStatus === 'mock' ? '·模拟' : ''}
                   </Tag>
                 )
+              } else if (isUnapprovedOt(r)) {
+                tags.push(<Tag key='ot-wait' color='orange'>未审核</Tag>)
               }
-              if (isUnapprovedOt(r)) {
-                return <Tag color='orange'>未审核</Tag>
+              if (leaveReal) {
+                tags.push(
+                  <Tag key='lv' color='purple' title={r.leaveProcessId}>
+                    请假已发起{r.leaveApplyStatus === 'mock' ? '·模拟' : ''}
+                  </Tag>
+                )
+              } else if (isUnapprovedLeave(r)) {
+                tags.push(<Tag key='lv-wait' color='orange'>未审批</Tag>)
               }
-              return <span className='font12' style={{ opacity: 0.5 }}>—</span>
+              if (!tags.length) {
+                return <span className='font12' style={{ opacity: 0.5 }}>—</span>
+              }
+              return <Space size={4} wrap>{tags}</Space>
             }
           },
           {
@@ -2542,7 +2771,7 @@ function DiaryPanelInner () {
         open={!!editing}
         title={editing?.id && all.some(x => x.id === editing.id) ? '编辑日志' : '新建日志'}
         // 点遮罩 / 右上角 X / 失焦离开 → 自动保存；只有「取消」回退
-        onCancel={() => { saveEditingAndClose({ quiet: true }) }}
+        onCancel={onDismissEditor}
         onOk={onSave}
         okText='保存'
         cancelText='取消'
@@ -2951,6 +3180,9 @@ function DiaryPanelInner () {
                         leaveType: leave
                           ? (editing.leaveType || '事假')
                           : '',
+                        leaveReason: leave
+                          ? (editing.leaveReason || String(editing.content || editing.title || '').trim())
+                          : '',
                         dutyType: leave ? '1' : (editing.dutyType === '1' ? '4' : editing.dutyType)
                       })
                       if (leave) syncLeaveTypesFromRemote({ quiet: true })
@@ -3015,6 +3247,18 @@ function DiaryPanelInner () {
                             </div>
                           )}
                         />
+                        <div className='ops-diary-ot-reason mg1b'>
+                          <div className='ops-diary-ot-time-label'>请假事由</div>
+                          <EnhancedTextArea
+                            rows={2}
+                            value={editing.leaveReason || ''}
+                            onChange={(e) => setEditing({
+                              ...editing,
+                              leaveReason: e.target.value
+                            })}
+                            placeholder='请假事由（空则审批时用日志正文）'
+                          />
+                        </div>
                         {Number(editing.leaveHours) > 0
                           ? (
                             <div className='font12' style={{ opacity: 0.8 }}>
@@ -3022,9 +3266,9 @@ function DiaryPanelInner () {
                                 const d = buildLeaveDefaults(editing)
                                 return `${d.leaveType} ${d.startTime} ~ ${d.endTime}${d.duration != null ? ` · ${d.duration}${String(d.leaveType).includes('小时') || d.leaveType === '哺乳假' ? 'h' : '天'}` : ''}`
                               })()}
-                              {editing.leaveProcessId
+                              {editing.leaveProcessId && !String(editing.leaveProcessId).startsWith('mock-')
                                 ? <Tag className='mg1l' color='purple' title={editing.leaveProcessId}>请假已关联</Tag>
-                                : <Tag className='mg1l' color='orange'>未关联审批</Tag>}
+                                : <Tag className='mg1l' color='orange'>未审批</Tag>}
                             </div>
                             )
                           : null}
@@ -4044,6 +4288,357 @@ function DiaryPanelInner () {
             }
           ]}
         />
+      </Modal>
+
+      <Modal
+        open={reportOpen}
+        title='请假 加班报告'
+        width={920}
+        footer={null}
+        onCancel={() => setReportOpen(false)}
+      >
+        {(() => {
+          const month = reportMonth || dayjs()
+          const range = reportRange?.[0] && reportRange?.[1]
+            ? reportRange
+            : [month.startOf('month'), month.endOf('month')]
+          const from = range[0].format('YYYY-MM-DD')
+          const to = range[1].format('YYYY-MM-DD')
+          const rows = listMonthAttendance(all, from, to)
+          const otRows = rows.filter(e => e.overtime && Number(e.overtimeHours) > 0)
+          const leaveRows = rows.filter(e => e.leave && Number(e.leaveHours) > 0)
+          const jumpReportMonth = (next) => {
+            setReportMonth(next)
+            setReportRange([next.startOf('month'), next.endOf('month')])
+          }
+          return (
+            <>
+              <Space wrap className='mg1b'>
+                <Button size='small' onClick={() => jumpReportMonth(month.subtract(1, 'month'))}>上一月</Button>
+                <span className='bold'>{month.format('YYYY年M月')}</span>
+                <Button size='small' onClick={() => jumpReportMonth(month.add(1, 'month'))}>下一月</Button>
+                <Button size='small' onClick={() => jumpReportMonth(dayjs())}>本月</Button>
+                <OpsRangePicker
+                  value={range}
+                  allowClear={false}
+                  onChange={(v) => {
+                    if (!v?.[0] || !v?.[1]) return
+                    setReportRange(v)
+                    setReportMonth(v[0])
+                  }}
+                />
+              </Space>
+              <div className='mg1b font12'>
+                {from} ~ {to}
+                {' · '}
+                加班 {otRows.length} 条 · {sumHours(otRows, 'overtimeHours')} 小时
+                {' · '}
+                请假 {leaveRows.length} 条 · {sumHours(leaveRows, 'leaveHours')} 小时
+              </div>
+              {(() => {
+                const reportColumns = withDiaryColResize([
+                  {
+                    title: '日期',
+                    key: 'date',
+                    dataIndex: 'date',
+                    width: 148,
+                    render: (v) => renderDiaryDateCell(v)
+                  },
+                  {
+                    title: '日报',
+                    key: 'content',
+                    dataIndex: 'content',
+                    width: 160,
+                    ellipsis: true,
+                    render: (_, r) => (
+                      <Button
+                        type='link'
+                        size='small'
+                        className='ops-diary-report-brief'
+                        title={diaryFullText(r)}
+                        onClick={() => setReportFull(r)}
+                      >
+                        {diaryBrief(r, 36)}
+                      </Button>
+                    )
+                  },
+                  {
+                    title: '加班(小时)',
+                    key: 'ot',
+                    width: 100,
+                    render: (_, r) => (
+                      r.overtime && Number(r.overtimeHours) > 0
+                        ? <span className='ops-diary-report-hours'>{Number(r.overtimeHours)}</span>
+                        : '—'
+                    )
+                  },
+                  {
+                    title: '请假(小时)',
+                    key: 'leave',
+                    width: 110,
+                    render: (_, r) => (
+                      r.leave && Number(r.leaveHours) > 0
+                        ? (
+                          <span className='ops-diary-report-hours'>
+                            {Number(r.leaveHours)}
+                            {r.leaveType ? ` · ${r.leaveType}` : ''}
+                          </span>
+                          )
+                        : '—'
+                    )
+                  },
+                  {
+                    title: '审批',
+                    key: 'approval',
+                    width: 150,
+                    render: (_, r) => {
+                      const bits = []
+                      if (r.overtime && Number(r.overtimeHours) > 0) {
+                        bits.push(isUnapprovedOt(r) ? '加班未审' : (r.overtimeProcessId ? '加班已审' : '加班免审'))
+                      }
+                      if (r.leave && Number(r.leaveHours) > 0) {
+                        bits.push(isUnapprovedLeave(r) ? '请假未审' : '请假已审')
+                      }
+                      return bits.join(' · ') || '—'
+                    }
+                  },
+                  {
+                    title: '',
+                    key: 'actions',
+                    width: 120,
+                    render: (_, r) => (
+                      <Space size={4}>
+                        <Button size='small' onClick={() => setReportFull(r)}>全文</Button>
+                        <Button
+                          size='small'
+                          onClick={() => {
+                            setReportOpen(false)
+                            jumpToDate(r.date)
+                          }}
+                        >
+                          定位
+                        </Button>
+                      </Space>
+                    )
+                  }
+                ], reportColWidths, setReportColWidths)
+                return (
+                  <Table
+                    key={`${from}-${to}`}
+                    size='small'
+                    rowKey='id'
+                    pagination={false}
+                    tableLayout='fixed'
+                    scroll={{ x: diaryTableScrollX(reportColumns), y: 420 }}
+                    dataSource={rows}
+                    locale={{ emptyText: '这个区间没有加班或请假日报' }}
+                    components={{ header: { cell: DiaryResizableTitle } }}
+                    columns={reportColumns}
+                  />
+                )
+              })()}
+            </>
+          )
+        })()}
+      </Modal>
+
+      <Modal
+        open={exportOpen}
+        title='导出日报'
+        width={980}
+        footer={null}
+        onCancel={() => setExportOpen(false)}
+      >
+        {(() => {
+          const week = weekRange(exportAnchor)
+          const customReady = exportMode === 'custom' && exportCustom?.[0] && exportCustom?.[1]
+          const from = customReady ? exportCustom[0].format('YYYY-MM-DD') : week.from
+          const to = customReady ? exportCustom[1].format('YYYY-MM-DD') : week.to
+          const list = listDiaryInRange(all, from, to)
+          const text = buildDiaryExportText(all, from, to, exportSelectedIds)
+          const exportCount = exportSelectedIds.length || list.length
+          const rangeValue = customReady
+            ? exportCustom
+            : [dayjs(week.from), dayjs(week.to)]
+          const changeExportRange = (nextMode, nextAnchor, nextCustom) => {
+            setExportMode(nextMode)
+            if (nextAnchor) setExportAnchor(nextAnchor)
+            setExportCustom(nextCustom)
+            setExportSelectedIds([])
+          }
+          const applyExportDates = (v) => {
+            const start = v?.[0] ? dayjs(v[0]) : null
+            const end = v?.[1] ? dayjs(v[1]) : null
+            if (!start?.isValid?.() || !end?.isValid?.()) return
+            const nextFrom = start.format('YYYY-MM-DD')
+            const nextTo = end.format('YYYY-MM-DD')
+            if (nextFrom === from && nextTo === to && exportMode === 'custom') return
+            changeExportRange('custom', null, [start.startOf('day'), end.startOf('day')])
+          }
+          return (
+            <>
+              <Space wrap className='mg1b'>
+                <Button
+                  size='small'
+                  onClick={() => {
+                    if (customReady) {
+                      changeExportRange('custom', null, [
+                        exportCustom[0].subtract(7, 'day'),
+                        exportCustom[1].subtract(7, 'day')
+                      ])
+                      return
+                    }
+                    changeExportRange('week', mondayOf(exportAnchor).subtract(7, 'day'), null)
+                  }}
+                >
+                  上一周
+                </Button>
+                <span className='bold'>{formatRangeLabel(from, to)}</span>
+                <Button
+                  size='small'
+                  onClick={() => {
+                    if (customReady) {
+                      changeExportRange('custom', null, [
+                        exportCustom[0].add(7, 'day'),
+                        exportCustom[1].add(7, 'day')
+                      ])
+                      return
+                    }
+                    changeExportRange('week', mondayOf(exportAnchor).add(7, 'day'), null)
+                  }}
+                >
+                  下一周
+                </Button>
+                <Button
+                  size='small'
+                  onClick={() => changeExportRange('week', dayjs(), null)}
+                >
+                  本周
+                </Button>
+              </Space>
+              <div className='mg1b'>
+                <OpsRangePicker
+                  value={rangeValue}
+                  allowClear={false}
+                  onChange={applyExportDates}
+                />
+              </div>
+              {(() => {
+                const exportColumns = withDiaryColResize([
+                  {
+                    title: '日期',
+                    key: 'date',
+                    dataIndex: 'date',
+                    width: 148,
+                    render: (v) => renderDiaryDateCell(v)
+                  },
+                  {
+                    title: '项目',
+                    key: 'project',
+                    width: 140,
+                    ellipsis: true,
+                    render: (_, r) => (
+                      <span className='ops-diary-export-project' title={r.projectName || ''}>
+                        {r.projectName || '—'}
+                      </span>
+                    )
+                  },
+                  {
+                    title: '日报',
+                    key: 'content',
+                    width: 280,
+                    ellipsis: true,
+                    render: (_, r) => (
+                      <span title={diaryFullText(r)}>{diaryBrief(r, 80)}</span>
+                    )
+                  },
+                  {
+                    title: '加班',
+                    key: 'ot',
+                    width: 72,
+                    render: (_, r) => (r.overtime && Number(r.overtimeHours) > 0 ? `${Number(r.overtimeHours)}h` : '—')
+                  },
+                  {
+                    title: '请假',
+                    key: 'leave',
+                    width: 72,
+                    render: (_, r) => (r.leave && Number(r.leaveHours) > 0 ? `${Number(r.leaveHours)}h` : '—')
+                  },
+                  {
+                    title: '',
+                    key: 'actions',
+                    width: 120,
+                    render: (_, r) => (
+                      <Space size={4}>
+                        <Button size='small' onClick={() => setReportFull(r)}>查看</Button>
+                        <Button
+                          size='small'
+                          onClick={() => {
+                            setExportOpen(false)
+                            jumpToDate(r.date)
+                          }}
+                        >
+                          定位
+                        </Button>
+                      </Space>
+                    )
+                  }
+                ], exportColWidths, setExportColWidths)
+                return (
+                  <Table
+                    key={`${from}-${to}`}
+                    size='small'
+                    rowKey='id'
+                    pagination={false}
+                    tableLayout='fixed'
+                    scroll={{ x: diaryTableScrollX(exportColumns, 48), y: 360 }}
+                    dataSource={list}
+                    locale={{ emptyText: '该区间没有日报' }}
+                    components={{ header: { cell: DiaryResizableTitle } }}
+                    rowSelection={{
+                      selectedRowKeys: exportSelectedIds,
+                      onChange: (keys) => setExportSelectedIds(keys)
+                    }}
+                    columns={exportColumns}
+                  />
+                )
+              })()}
+              <Space className='mg1t'>
+                <Button
+                  type='primary'
+                  disabled={!text}
+                  onClick={() => copy(text)}
+                >
+                  复制{exportSelectedIds.length ? `已选 ${exportCount} 条` : `全部 ${exportCount} 条`}
+                </Button>
+                <Button
+                  disabled={!text}
+                  onClick={() => {
+                    downloadBlob(
+                      new Blob([text], { type: 'text/plain;charset=utf-8' }),
+                      `日报-${from}-${to}.txt`
+                    )
+                    message.success(`已导出 日报-${from}-${to}.txt`)
+                  }}
+                >
+                  下载 txt
+                </Button>
+              </Space>
+            </>
+          )
+        })()}
+      </Modal>
+
+      <Modal
+        open={!!reportFull}
+        title={reportFull ? `${reportFull.date} 日报全文` : '日报全文'}
+        footer={null}
+        width={680}
+        onCancel={() => setReportFull(null)}
+      >
+        <div className='ops-diary-report-full allow-select'>
+          {reportFull ? diaryFullText(reportFull) : ''}
+        </div>
       </Modal>
     </div>
   )

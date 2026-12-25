@@ -49,5 +49,7 @@ function killByImage (name) {
 
 console.log('[stop] force stopping frontend + backend…')
 killByImage('electron.exe')
+killByImage('electerm.exe')
 killPortListeners(5570)
+killPortListeners(30975)
 console.log('[stop] done')

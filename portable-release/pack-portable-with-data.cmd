@@ -72,7 +72,11 @@ if not exist "%OUT_ZIP%" (
   exit /b 1
 )
 
-copy /Y "%OUT_ZIP%" "%OUT_DESKTOP%" >nul 2>nul
+if /I "%PORTABLE_SKIP_DESKTOP%"=="1" (
+  echo [便携版] 跳过桌面复制，zip 留在 dist
+) else (
+  copy /Y "%OUT_ZIP%" "%OUT_DESKTOP%" >nul 2>nul
+)
 
 echo.
 echo ========================================
@@ -81,7 +85,9 @@ echo ========================================
 echo.
 echo 【便携版 · 带数据库 zip】
 echo   %OUT_ZIP%
-if exist "%OUT_DESKTOP%" (
+if /I "%PORTABLE_SKIP_DESKTOP%"=="1" (
+  echo   桌面副本: 已跳过
+) else if exist "%OUT_DESKTOP%" (
   echo   桌面副本: %OUT_DESKTOP%
 ) else (
   echo   桌面副本: 未复制成功 ^(%OUT_DESKTOP%^)

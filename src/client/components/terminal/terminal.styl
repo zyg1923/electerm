@@ -189,6 +189,20 @@
 .batch-input-wrap
   width calc(100% - 80px)
 
+.terminal-suggest-ghost
+  position fixed
+  z-index 99
+  pointer-events none
+  display flex
+  align-items center
+  color rgba(160, 160, 160, 0.55)
+  font-style italic
+  white-space pre
+  overflow hidden
+  user-select none
+  // italic glyph advance can look a hair high; keep baseline with terminal cells
+  line-height 1
+
 .terminal-suggestions-wrap
   position fixed
   z-index 100

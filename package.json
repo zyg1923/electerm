@@ -10,6 +10,8 @@
     "start": "node build/bin/start.js",
     "dev": "node build/dev.js",
     "exe": "node build/exe.js",
+    "build:win": "node build/build.js",
+    "build:desktop": "node build/build-desktop.js",
     "icon": "node build/bin/icon",
     "clean": "node build/bin/clean",
     "compile": "node build/bin/build",

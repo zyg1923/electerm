@@ -41,6 +41,7 @@ import AddressBar from './address-bar'
 import getProxy from '../../common/get-proxy'
 import { createTerm } from '../terminal/terminal-apis'
 import { getItem, setItem } from '../../common/safe-local-storage'
+import { historyIdentity } from '../../common/unique-tab-title'
 import {
   applyMetaFilterToList,
   MetaEditorModal,
@@ -77,7 +78,6 @@ const e = window.translate
 const viewModeKey = type => type === typeMap.local
   ? 'electerm-sftp-view-v4-local'
   : `electerm-sftp-view-v3-${type}`
-const panelOpenKey = type => `electerm-sftp-panel-v4-${type}`
 const treeDepthKey = type => `electerm-sftp-tree-depth-${type}`
 // Directory listings change rarely; keep cache for jump-without-spinner.
 // Within TTL: reuse as-is. After TTL: still show cached list, quiet revalidate.
@@ -90,6 +90,52 @@ function readStored (key, fallback) {
   } catch {
     return fallback
   }
+}
+
+/** Stable id so local/remote panel open follows the connection. */
+function getPanelConnId (tab = {}) {
+  if (tab.srcId) {
+    return `bm:${tab.srcId}`
+  }
+  if (tab.host || tab.authType || tab.type === 'ssh') {
+    return `h:${historyIdentity(tab)}`
+  }
+  return 'local'
+}
+
+function panelOpenKey (connId, type) {
+  return `electerm-sftp-panel-v5-${connId}-${type}`
+}
+
+function isRemoteSessionTab (tab = {}) {
+  return !!(tab.host || tab.authType || tab.type === 'ssh')
+}
+
+/**
+ * Defaults for first open / old data without per-conn prefs:
+ * - local connection → local open only
+ * - ssh/sftp → remote open, local closed
+ */
+function defaultPanelOpen (tab, type) {
+  if (type === typeMap.local) {
+    return !isRemoteSessionTab(tab)
+  }
+  return true
+}
+
+function readPanelOpen (tab, type) {
+  const connId = getPanelConnId(tab)
+  const key = panelOpenKey(connId, type)
+  try {
+    const v = getItem(key)
+    if (v === '0' || v === '1') {
+      return v === '1'
+    }
+  } catch {
+    // fall through
+  }
+  // Old global v4 / missing data → adapt to type defaults
+  return defaultPanelOpen(tab, type)
 }
 
 export default class Sftp extends Component {
@@ -448,10 +494,7 @@ export default class Sftp extends Component {
         [`${k}TreeCache`]: {},
         [`${k}Expanded`]: {},
         [`${k}TreeLoading`]: {},
-        [`${k}PanelOpen`]: k === typeMap.local &&
-          (this.props.tab?.host || this.props.tab?.authType || this.props.tab?.type === 'ssh')
-          ? readStored(panelOpenKey(k), '0') === '1'
-          : readStored(panelOpenKey(k), '1') !== '0'
+        [`${k}PanelOpen`]: readPanelOpen(this.props.tab, k)
       })
       return prev
     }, {})
@@ -1490,7 +1533,8 @@ export default class Sftp extends Component {
     const key = `${type}PanelOpen`
     const next = !this.state[key]
     try {
-      setItem(panelOpenKey(type), next ? '1' : '0')
+      const connId = getPanelConnId(this.props.tab)
+      setItem(panelOpenKey(connId, type), next ? '1' : '0')
     } catch {
       // ignore
     }

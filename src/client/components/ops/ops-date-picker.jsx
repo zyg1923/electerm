@@ -160,6 +160,10 @@ export function OpsOtDateTimePicker ({
   )
 }
 
+function rangeValueKey (value, withTime) {
+  return `${dateTimeKey(value?.[0], withTime)}|${dateTimeKey(value?.[1], withTime)}`
+}
+
 export function OpsRangePicker ({
   value,
   onChange,
@@ -167,23 +171,37 @@ export function OpsRangePicker ({
   panelRender,
   ...rest
 }) {
+  const withTime = !!rest.showTime
+  const valueKey = rangeValueKey(value, withTime)
+  // 父组件每次 render 都会 new 一对 dayjs；引用一变，打开中的区间选择会被打回，onChange 也就发不出去
+  const [stableValue, setStableValue] = useState(() => value || null)
   const [pickerValue, setPickerValue] = useState(() => value?.[0] || dayjs())
-  const valueKey = dateTimeKey(value?.[0], !!rest.showTime)
+  const startKey = dateTimeKey(value?.[0], withTime)
+
+  useEffect(() => {
+    if (!value?.[0] || !value?.[1]) {
+      setStableValue(value || null)
+      return
+    }
+    setStableValue(prev => (
+      rangeValueKey(prev, withTime) === valueKey ? prev : value
+    ))
+  }, [valueKey, withTime])
 
   useEffect(() => {
     if (value?.[0]?.isValid?.()) {
       const next = value[0]
       setPickerValue(prev => (
-        prev && dateTimeKey(prev, !!rest.showTime) === valueKey ? prev : next
+        prev && dateTimeKey(prev, withTime) === startKey ? prev : next
       ))
     }
-  }, [valueKey])
+  }, [startKey, withTime])
 
   return (
     <AntRangePicker
       {...rest}
       locale={locale}
-      value={value}
+      value={stableValue}
       onChange={onChange}
       pickerValue={pickerValue}
       onPickerValueChange={(next) => {

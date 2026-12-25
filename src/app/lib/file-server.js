@@ -4,8 +4,16 @@ module.exports = (app) => {
 
   return new Promise((resolve) => {
     const assetsPath = path.resolve(__dirname, '../assets')
+    // Only hashed chunk files may be cached long-term; entry files keep the
+    // same name across builds of one version, so they must revalidate.
     const conf = {
-      maxAge: 1000 * 60 * 60 * 24 * 365
+      setHeaders (res, filePath) {
+        if (/[\\/]chunk[\\/]/.test(filePath)) {
+          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable')
+        } else {
+          res.setHeader('Cache-Control', 'no-cache')
+        }
+      }
     }
 
     // Handle _temp_*.css files - return empty CSS to prevent MIME type errors

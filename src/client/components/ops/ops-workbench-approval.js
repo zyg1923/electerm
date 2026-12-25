@@ -399,7 +399,13 @@ function isHourlyLeaveType (leaveType) {
 export function buildLeaveDefaults (entry, auth = getWorkbenchAuth()) {
   const date = entry.date
   const hours = Math.max(0, Number(entry.leaveHours) || 0)
-  const reason = String(entry.content || entry.title || '请假').trim() || '请假'
+  // 请假事由优先；没有则像加班一样带日志正文/标题
+  const reason = String(
+    entry.leaveReason ||
+    entry.content ||
+    entry.title ||
+    '请假'
+  ).trim() || '请假'
   const last = pickDefaultDeptHead()
   const copyUsers = pickDefaultCopyUsers('leave')
   const leaveType = String(
@@ -712,10 +718,59 @@ export function describeApprovalStatus (existed) {
   const fin = String(existed.processIsFinished || '')
   const st = String(existed.status || '')
   if (fin === 'finished' || fin === 'true') return '已办结'
-  if (/withdraw|撤销|terminate|终止|cancel/i.test(`${fin} ${st}`)) return '已撤销/终止'
-  if (st === 'done') return '已办理'
+  if (/withdraw|recall|撤销|撤回|terminate|终止|cancel|reject|驳回|deleted|删除/i.test(`${fin} ${st}`)) {
+    return '已撤销/终止'
+  }
+  if (st === 'done' && fin && fin !== 'unfinished') return '已办理'
+  if (fin === 'unfinished' || st === 'todo' || st === 'unfinished') return '进行中'
   if (st || fin) return st || fin
   return '进行中'
+}
+
+/** active = still running; closed = withdrawn/finished/terminated; missing = none. */
+export function approvalLifecycle (existed) {
+  if (!existed?.processInstanceId) return 'missing'
+  const fin = String(existed.processIsFinished || '').toLowerCase()
+  const st = String(existed.status || '').toLowerCase()
+  if (fin === 'finished' || fin === 'true') return 'finished'
+  if (/withdraw|recall|terminate|cancel|reject|deleted|撤销|撤回|终止|驳回|删除/.test(`${fin} ${st}`)) {
+    return 'closed'
+  }
+  if (fin === 'unfinished' || !fin) return 'active'
+  return 'closed'
+}
+
+/**
+ * Starter withdraw, same payload as the workbench detail page:
+ * POST /blade-workflow/process/withdrawTask { taskId, withdrawType: wf_withdraw_end }
+ */
+export async function withdrawApprovalProcess (processInsId) {
+  const pid = String(processInsId || '')
+  if (!pid || pid.startsWith('mock-')) {
+    throw new Error('没有可撤销的审批')
+  }
+  const detail = await fetchProcessDetail(pid)
+  const proc = detail?.process || detail || {}
+  const fin = String(proc.processIsFinished || '')
+  if (fin && fin !== 'unfinished') {
+    return { alreadyClosed: true, processIsFinished: fin }
+  }
+  const taskId = proc.taskId
+  if (!taskId) {
+    throw new Error('撤销失败：工作台没有返回任务 id')
+  }
+  await workbenchRequest({
+    url: `${BASE}/blade-workflow/process/withdrawTask`,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    data: { taskId, withdrawType: 'wf_withdraw_end' }
+  })
+  const again = await fetchProcessDetail(pid)
+  const nextFin = String(again?.process?.processIsFinished || '')
+  if (nextFin === 'unfinished') {
+    throw new Error('撤销后流程仍在进行中，请到工作台确认')
+  }
+  return { success: true, processIsFinished: nextFin || 'withdraw', taskId }
 }
 
 /**
@@ -772,6 +827,7 @@ export async function submitLeaveApproval (entry, formOverrides = {}, opts = {})
         existed: true,
         mock: false,
         processInstanceId: existed.processInstanceId,
+        processIsFinished: existed.processIsFinished || '',
         status: existed.processIsFinished || existed.status || 'linked',
         statusLabel: describeApprovalStatus(existed),
         variables: existed.variables || {},

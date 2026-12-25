@@ -94,6 +94,8 @@ export function createDiaryEntry (partial = {}) {
     leaveHours: leave ? leaveHours : 0,
     /** workbench leave-apply type: 事假/病假/小时假… */
     leaveType: String(partial.leaveType || (leave ? '事假' : '')),
+    /** 请假事由（审批用；空则回退日志正文） */
+    leaveReason: leave ? String(partial.leaveReason || '') : '',
     // 调休：可与加班/请假并存（如上午调休、下午上班、晚上加班）
     compLeave,
     compLeaveHours: compLeave ? compLeaveHours : 0,

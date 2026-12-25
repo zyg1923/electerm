@@ -26,6 +26,7 @@ import {
 export default class TerminalCmdSuggestions extends Component {
   state = {
     cursorPosition: {},
+    ghostPosition: null,
     showSuggestions: false,
     loadingAiSuggestions: false,
     aiSuggestions: [],
@@ -138,6 +139,31 @@ export default class TerminalCmdSuggestions extends Component {
     })
   }
 
+  /** Pin the suggestion panel to the viewport bottom-right. */
+  buildCornerPosition = (cursorPosition) => {
+    const line = cursorPosition?.cellHeight || 18
+    const ghostTop = cursorPosition?.ghostTop != null
+      ? cursorPosition.ghostTop
+      : (cursorPosition?.top != null ? cursorPosition.top - line : 0)
+    return {
+      position: {
+        right: 16,
+        bottom: 16
+      },
+      // Bottom-anchored panel: AI sticky sits near the top of the panel
+      reverse: true,
+      ghostPosition: cursorPosition
+        ? {
+            left: cursorPosition.left,
+            top: ghostTop,
+            cellHeight: line,
+            fontSize: cursorPosition.fontSize || 14,
+            fontFamily: cursorPosition.fontFamily || 'monospace'
+          }
+        : null
+    }
+  }
+
   openSuggestions = (cursorPosition, cmd) => {
     if (this._userDismissed || this.state.passwordMode) {
       return
@@ -154,36 +180,12 @@ export default class TerminalCmdSuggestions extends Component {
       document.addEventListener('keydown', this.handleKeyDown, true)
     }
 
-    const {
-      left,
-      top,
-      cellHeight
-    } = cursorPosition
-    const w = window.innerWidth
-    const h = window.innerHeight
-
-    const position = {}
-
-    // Use right position if close to right edge
-    if (left > w / 2) {
-      position.right = w - left
-    } else {
-      position.left = left
-    }
-
-    // Sit well below the prompt so the panel is not glued to the tab bar.
-    const line = cellHeight || 18
-    const below = Math.max(220, top + line + 96)
-    const reverse = top > h / 2 || below + 280 > h
-    if (reverse) {
-      position.bottom = Math.max(24, h - top + line + 12)
-    } else {
-      position.top = below
-    }
+    const { position, reverse, ghostPosition } = this.buildCornerPosition(cursorPosition)
     this._suggestionsCache = null
     this.setState({
       showSuggestions: true,
       cursorPosition: position,
+      ghostPosition,
       cmd,
       reverse,
       passwordMode: false,
@@ -198,33 +200,11 @@ export default class TerminalCmdSuggestions extends Component {
       document.addEventListener('keydown', this.handleKeyDown, true)
     }
 
-    const {
-      left,
-      top,
-      cellHeight
-    } = cursorPosition
-    const w = window.innerWidth
-    const h = window.innerHeight
-
-    const position = {}
-
-    if (left > w / 2) {
-      position.right = w - left
-    } else {
-      position.left = left
-    }
-
-    const line = cellHeight || 18
-    const below = Math.max(220, top + line + 96)
-    const reverse = top > h / 2 || below + 280 > h
-    if (reverse) {
-      position.bottom = Math.max(24, h - top + line + 12)
-    } else {
-      position.top = below
-    }
+    const { position, reverse, ghostPosition } = this.buildCornerPosition(cursorPosition)
     this.setState({
       showSuggestions: true,
       cursorPosition: position,
+      ghostPosition,
       cmd: '',
       reverse,
       passwordMode: true
@@ -257,6 +237,7 @@ export default class TerminalCmdSuggestions extends Component {
     this._suggestionsCache = null
     this.setState({
       showSuggestions: false,
+      ghostPosition: null,
       aiSuggestions: [],
       passwordMode: false,
       selectedIndex: 0,
@@ -611,6 +592,44 @@ export default class TerminalCmdSuggestions extends Component {
     )
   }
 
+  /** Gray italic remainder of the first/selected candidate after the typed cmd. */
+  renderGhost (suggestions, selectedIndex) {
+    const { ghostPosition, cmd, passwordMode, showSuggestions } = this.state
+    if (!showSuggestions || passwordMode || !ghostPosition || !cmd) {
+      return null
+    }
+    const item = suggestions[selectedIndex] || suggestions[0]
+    const command = item?.command
+    if (!command || !command.startsWith(cmd)) {
+      return null
+    }
+    const suffix = command.slice(cmd.length)
+    if (!suffix) {
+      return null
+    }
+    const {
+      left,
+      top,
+      cellHeight,
+      fontSize,
+      fontFamily
+    } = ghostPosition
+    return (
+      <div
+        className='terminal-suggest-ghost'
+        style={{
+          left,
+          top,
+          height: cellHeight,
+          fontSize: fontSize || 14,
+          fontFamily: fontFamily || 'monospace'
+        }}
+      >
+        {suffix}
+      </div>
+    )
+  }
+
   renderSticky (pos) {
     const {
       reverse,
@@ -649,26 +668,29 @@ export default class TerminalCmdSuggestions extends Component {
       reverse
     })
     return (
-      <div className={cls} style={cursorPosition}>
-        {!passwordMode && this.renderSticky('top')}
-        <div className='terminal-suggestions-list'>
-          {
-            suggestions.map((item, index) => {
-              return (
-                <SuggestionItem
-                  key={item.id}
-                  item={item}
-                  selected={index === selectedIndex}
-                  onSelect={this.handleSelect}
-                  onDelete={this.handleDelete}
-                />
-              )
-            })
-          }
+      <>
+        {this.renderGhost(suggestions, selectedIndex)}
+        <div className={cls} style={cursorPosition}>
+          {!passwordMode && this.renderSticky('top')}
+          <div className='terminal-suggestions-list'>
+            {
+              suggestions.map((item, index) => {
+                return (
+                  <SuggestionItem
+                    key={item.id}
+                    item={item}
+                    selected={index === selectedIndex}
+                    onSelect={this.handleSelect}
+                    onDelete={this.handleDelete}
+                  />
+                )
+              })
+            }
+          </div>
+          {this.renderHint()}
+          {!passwordMode && this.renderSticky('bottom')}
         </div>
-        {this.renderHint()}
-        {!passwordMode && this.renderSticky('bottom')}
-      </div>
+      </>
     )
   }
 }

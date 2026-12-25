@@ -22,26 +22,36 @@ export const suggestionsMixin = {
     const cursorRow = buffer.cursorY
     const cursorCol = buffer.cursorX
 
-    // Get dimensions from term element
     const termElement = this.term.element
     if (!termElement) return null
 
-    // Get the exact position of the terminal element
-    const termRect = termElement.getBoundingClientRect()
+    // Measure against `.xterm-screen` (exact cols×rows grid). Using the outer
+    // `.xterm` box includes padding/scrollbar and shifts ghost text up/sideways.
+    const screen = termElement.querySelector('.xterm-screen') || termElement
+    const screenRect = screen.getBoundingClientRect()
+    if (!screenRect.width || !screenRect.height) return null
 
-    // Calculate cell dimensions
-    const cellWidth = termRect.width / this.term.cols
-    const cellHeight = termRect.height / this.term.rows
+    const cellWidth = screenRect.width / this.term.cols
+    const cellHeight = screenRect.height / this.term.rows
 
-    // Calculate absolute position relative to terminal element
-    const left = Math.floor(termRect.left + (cursorCol * cellWidth))
-    const top = Math.floor(termRect.top + ((cursorRow + 1) * cellHeight))
+    // Prefer xterm's own css cell metrics when available (handles letter spacing)
+    const cssDims = this.term._core?._renderService?.dimensions?.css?.cell
+    const w = (cssDims?.width > 0) ? cssDims.width : cellWidth
+    const h = (cssDims?.height > 0) ? cssDims.height : cellHeight
+
+    // left/top of the cursor cell; `top` kept as bottom edge for dropdown anchor
+    const left = Math.round(screenRect.left + (cursorCol * w))
+    const top = Math.round(screenRect.top + ((cursorRow + 1) * h))
 
     return {
-      cellWidth,
-      cellHeight,
+      cellWidth: w,
+      cellHeight: h,
       left,
-      top
+      top,
+      // top edge of the cursor row — used by inline ghost text
+      ghostTop: Math.round(screenRect.top + (cursorRow * h)),
+      fontSize: this.term.options?.fontSize || 14,
+      fontFamily: this.term.options?.fontFamily || 'monospace'
     }
   },
 
