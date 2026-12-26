@@ -219,6 +219,53 @@ export function buildDiarySheetRows (entries) {
   return (entries || []).map(rowFromEntry)
 }
 
+function diaryImportCell (entry, field) {
+  const e = entry || {}
+  if (field.type === 'bool') return e[field.key] ? '是' : '否'
+  if (field.type === 'hours') {
+    const n = Number(e[field.key])
+    if (field.key === 'manHour') return Number.isFinite(n) && n >= 0 ? n : 8
+    return Number.isFinite(n) && n >= 0 ? n : 0
+  }
+  if (field.key === 'date') return e.date || ''
+  const v = e[field.key]
+  return v == null ? '' : String(v)
+}
+
+/** Rows whose headers match getDiaryImportFields(), so 导入 can read the xlsx back. */
+export function buildDiaryImportAoa (entries) {
+  const fields = getDiaryImportFields()
+  const aoa = [fields.map(f => f.header)]
+  for (const entry of entries || []) {
+    aoa.push(fields.map(f => diaryImportCell(entry, f)))
+  }
+  return aoa
+}
+
+function escapeTsvCell (value) {
+  const s = value == null ? '' : String(value)
+  if (/[\t\n\r"]/.test(s)) return `"${s.replace(/"/g, '""')}"`
+  return s
+}
+
+/** Tab-separated text with the import headers. Paste into Excel, save as xlsx, then 导入. */
+export function buildDiaryImportTsv (entries) {
+  return buildDiaryImportAoa(entries)
+    .map(row => row.map(escapeTsvCell).join('\t'))
+    .join('\r\n')
+}
+
+export function exportDiaryImportBlob (entries, filename) {
+  const sheet = XLSX.utils.aoa_to_sheet(buildDiaryImportAoa(entries))
+  const wb = XLSX.utils.book_new()
+  XLSX.utils.book_append_sheet(wb, sheet, '日志')
+  const buf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' })
+  return {
+    blob: new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
+    filename: filename || `ops-diary-${toDateKey(new Date())}.xlsx`
+  }
+}
+
 /** @deprecated use getDiaryImportHeaders() */
 export const DIARY_TEMPLATE_HEADERS = getDiaryImportHeaders()
 
@@ -352,6 +399,32 @@ function parseTextLogLeave (rest) {
   }
 }
 
+function diaryTableDelimiter (text) {
+  const first = String(text || '').replace(/^\uFEFF/, '').split(/\r?\n/).find(l => l.trim()) || ''
+  const tab = first.includes('\t')
+  const cells = first.split(tab ? '\t' : ',').map(s => s.trim().replace(/^"|"$/g, ''))
+  const known = cells.some(c => c === '日期' || c === 'date' || c === 'Date' || c === 'DATE')
+  if (!known) return ''
+  return tab ? '\t' : ','
+}
+
+/** Parse copied/exported table text (tab or comma) whose first row is the import header. */
+export function parseDiaryTableText (text) {
+  const raw = String(text || '').replace(/^\uFEFF/, '')
+  const fs = diaryTableDelimiter(raw)
+  if (!fs) return []
+  const wb = XLSX.read(raw, { type: 'string', cellDates: false, raw: true, FS: fs })
+  const sheetName = wb.SheetNames[0]
+  if (!sheetName) return []
+  const json = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { defval: '' })
+  const entries = []
+  for (const row of json) {
+    const e = entryFromImportRow(row)
+    if (e) entries.push(e)
+  }
+  return entries
+}
+
 function parseTextLogCompLeave (rest) {
   const s = String(rest || '')
   let compLeave = /调休/.test(s)
@@ -417,9 +490,16 @@ export async function parseDiaryFile (file) {
 
   if (isText) {
     const text = await file.text()
+    let table = []
+    try {
+      table = parseDiaryTableText(text)
+    } catch (_) {}
+    if (table.length) {
+      return { entries: table, sheetName: 'table', fileName: file.name || name }
+    }
     const entries = parseDiaryPlainText(text)
     if (!entries.length) {
-      throw new Error('未解析到有效日志块（需要「YYYY-MM-DD 星期X」开头）')
+      throw new Error('未解析到有效日志（表格需有「日期」列，或按「YYYY-MM-DD 星期X」分块）')
     }
     return { entries, sheetName: 'text', fileName: file.name || name }
   }

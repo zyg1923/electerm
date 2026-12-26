@@ -196,14 +196,15 @@ import {
 } from './ops-workbench-approval'
 import {
   buildImportPlan,
+  buildDiaryImportTsv,
   downloadBlob,
   exportDiaryBlob,
+  exportDiaryImportBlob,
   exportDiaryTemplate,
   getDiaryImportFields,
   parseDiaryFile
 } from './ops-diary-io'
 import {
-  buildDiaryExportText,
   diaryBrief,
   diaryFullText,
   formatRangeLabel,
@@ -4455,8 +4456,11 @@ function DiaryPanelInner () {
           const from = customReady ? exportCustom[0].format('YYYY-MM-DD') : week.from
           const to = customReady ? exportCustom[1].format('YYYY-MM-DD') : week.to
           const list = listDiaryInRange(all, from, to)
-          const text = buildDiaryExportText(all, from, to, exportSelectedIds)
-          const exportCount = exportSelectedIds.length || list.length
+          const picked = exportSelectedIds.length
+            ? list.filter(e => exportSelectedIds.includes(e.id))
+            : list
+          const tsv = picked.length ? buildDiaryImportTsv(picked) : ''
+          const exportCount = picked.length
           const rangeValue = customReady
             ? exportCustom
             : [dayjs(week.from), dayjs(week.to)]
@@ -4606,22 +4610,21 @@ function DiaryPanelInner () {
               <Space className='mg1t'>
                 <Button
                   type='primary'
-                  disabled={!text}
-                  onClick={() => copy(text)}
+                  disabled={!tsv}
+                  onClick={() => copy(tsv)}
                 >
                   复制{exportSelectedIds.length ? `已选 ${exportCount} 条` : `全部 ${exportCount} 条`}
                 </Button>
                 <Button
-                  disabled={!text}
+                  disabled={!picked.length}
                   onClick={() => {
-                    downloadBlob(
-                      new Blob([text], { type: 'text/plain;charset=utf-8' }),
-                      `日报-${from}-${to}.txt`
-                    )
-                    message.success(`已导出 日报-${from}-${to}.txt`)
+                    const filename = `日报-${from}-${to}.xlsx`
+                    const { blob } = exportDiaryImportBlob(picked, filename)
+                    downloadBlob(blob, filename)
+                    message.success(`已导出 ${filename}`)
                   }}
                 >
-                  下载 txt
+                  下载 xlsx
                 </Button>
               </Space>
             </>

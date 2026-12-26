@@ -24,7 +24,6 @@ function getDefaultDbPaths () {
     dbFolder,
     mainDbPath: resolve(dbFolder, 'electerm.db'),
     dataDbPath: resolve(dbFolder, 'electerm_data.db'),
-    opsConfigJsonPath: resolve(dbFolder, 'ops-ui-config.json'),
     configFilePath: getConfigFilePath()
   }
 }
@@ -60,11 +59,9 @@ function writeDbPathsConfig (partial = {}) {
   // empty string clears override
   if (next.mainDbPath === '' || next.mainDbPath == null) delete next.mainDbPath
   if (next.dataDbPath === '' || next.dataDbPath == null) delete next.dataDbPath
-  if (next.opsConfigJsonPath === '' || next.opsConfigJsonPath == null) {
-    delete next.opsConfigJsonPath
-  }
+  delete next.opsConfigJsonPath
   const file = getConfigFilePath()
-  const hasAny = next.mainDbPath || next.dataDbPath || next.opsConfigJsonPath
+  const hasAny = next.mainDbPath || next.dataDbPath
   if (!hasAny) {
     if (fs.existsSync(file)) fs.unlinkSync(file)
     return getResolvedDbPaths()
@@ -81,49 +78,49 @@ function getResolvedDbPaths () {
   const cfg = readDbPathsConfig()
   const mainDbPath = normalizePath(cfg.mainDbPath) || defaults.mainDbPath
   const dataDbPath = normalizePath(cfg.dataDbPath) || defaults.dataDbPath
-  const opsConfigJsonPath = normalizePath(cfg.opsConfigJsonPath) || defaults.opsConfigJsonPath
   return {
     ...defaults,
     mainDbPath,
     dataDbPath,
-    opsConfigJsonPath,
     dbFolder: dirname(mainDbPath),
     customMain: !!normalizePath(cfg.mainDbPath),
     customData: !!normalizePath(cfg.dataDbPath),
-    customOpsConfig: !!normalizePath(cfg.opsConfigJsonPath),
     configuredMainDbPath: normalizePath(cfg.mainDbPath) || '',
-    configuredDataDbPath: normalizePath(cfg.dataDbPath) || '',
-    configuredOpsConfigJsonPath: normalizePath(cfg.opsConfigJsonPath) || ''
+    configuredDataDbPath: normalizePath(cfg.dataDbPath) || ''
   }
 }
 
-function readOpsConfigJson () {
-  const { opsConfigJsonPath } = getResolvedDbPaths()
-  try {
-    if (!opsConfigJsonPath || !fs.existsSync(opsConfigJsonPath)) return null
-    const raw = fs.readFileSync(opsConfigJsonPath, 'utf8')
-    const parsed = JSON.parse(raw || '{}')
-    return parsed && typeof parsed === 'object' ? parsed : null
-  } catch (e) {
-    return null
+/**
+ * One-time move of the old ops-ui-config.json into localKv.
+ * Layout lives in ops-ui-state; check-in mute lives in ops-diary-checkin-settings.
+ */
+function migrateOpsUiConfigJson (localKvGet, localKvSet) {
+  const resolved = getResolvedDbPaths()
+  const files = [
+    resolve(resolved.dbFolder, 'ops-ui-config.json'),
+    resolve(dirname(resolved.mainDbPath), 'ops-ui-config.json')
+  ]
+  const seen = new Set()
+  for (const file of files) {
+    if (!file || seen.has(file) || !fs.existsSync(file)) continue
+    seen.add(file)
+    let data = null
+    try {
+      data = JSON.parse(fs.readFileSync(file, 'utf8') || '{}')
+    } catch (e) {
+      continue
+    }
+    if (!data || typeof data !== 'object') continue
+    if (!localKvGet('ops-ui-state') && data.opsUiState && typeof data.opsUiState === 'object') {
+      localKvSet('ops-ui-state', JSON.stringify(data.opsUiState))
+    }
+    if (!localKvGet('ops-diary-checkin-settings') && data.checkinRemind && typeof data.checkinRemind === 'object') {
+      localKvSet('ops-diary-checkin-settings', JSON.stringify(data.checkinRemind))
+    }
+    if (localKvGet('ops-ui-state') || localKvGet('ops-diary-checkin-settings')) {
+      try { fs.unlinkSync(file) } catch (e) {}
+    }
   }
-}
-
-function writeOpsConfigJson (data) {
-  const { opsConfigJsonPath } = getResolvedDbPaths()
-  if (!opsConfigJsonPath) {
-    throw new Error('opsConfigJsonPath not set')
-  }
-  const dir = dirname(opsConfigJsonPath)
-  if (!fs.existsSync(dir)) {
-    fs.mkdirSync(dir, { recursive: true })
-  }
-  fs.writeFileSync(
-    opsConfigJsonPath,
-    JSON.stringify(data == null ? {} : data, null, 2),
-    'utf8'
-  )
-  return { ok: true, path: opsConfigJsonPath }
 }
 
 module.exports = {
@@ -133,6 +130,5 @@ module.exports = {
   readDbPathsConfig,
   writeDbPathsConfig,
   getResolvedDbPaths,
-  readOpsConfigJson,
-  writeOpsConfigJson
+  migrateOpsUiConfigJson
 }

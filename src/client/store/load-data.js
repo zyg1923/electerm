@@ -17,7 +17,6 @@ import { parseQuickConnect } from '../common/parse-quick-connect'
 import { isStandaloneOpsWindow } from '../common/standalone-ops'
 import { normalizeBookmarkGroups } from './bookmark-group'
 import { getItem, setItem, migrateAndPurgeLegacyLocalStorage } from '../common/safe-local-storage'
-import { loadOpsUiConfigFromDisk } from '../components/ops/ops-ui-config'
 
 function getHost (argv, opts) {
   const arr = argv
@@ -288,9 +287,6 @@ export default (Store) => {
       ext.initLoadingData = false
       Object.assign(store, ext)
       store.fixBookmarkGroups?.()
-      try {
-        loadOpsUiConfigFromDisk()
-      } catch (e) {}
       try {
         // Electron: 历史 localStorage 迁入 DB KV 后清空，避免再分裂两套配置
         migrateAndPurgeLegacyLocalStorage()

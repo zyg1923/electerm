@@ -53,9 +53,6 @@ copy /Y "%SRC_DATA%\users\default_user\electerm_data.db" "%STAGE%\data\users\def
 if exist "%SRC_DATA%\users\default_user\storage-key.enc" (
   copy /Y "%SRC_DATA%\users\default_user\storage-key.enc" "%STAGE%\data\users\default_user\" >nul
 )
-if exist "%SRC_DATA%\users\default_user\ops-ui-config.json" (
-  copy /Y "%SRC_DATA%\users\default_user\ops-ui-config.json" "%STAGE%\data\users\default_user\" >nul
-)
 if exist "%SRC_DATA%\db-paths.json" (
   copy /Y "%SRC_DATA%\db-paths.json" "%STAGE%\data\" >nul
 )

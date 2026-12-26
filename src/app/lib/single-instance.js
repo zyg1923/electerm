@@ -58,6 +58,12 @@ function startSocketServer (onSecondInstance) {
 
   server.on('error', (err) => {
     console.error('Socket server error:', err)
+    // Another instance already owns the pipe. Hand off and leave.
+    if (err && (err.code === 'EADDRINUSE' || err.code === 'EACCES')) {
+      sendToFirstInstance({ focusOnly: true }).finally(() => {
+        app.quit()
+      })
+    }
   })
 
   server.listen(socketPath)
@@ -95,20 +101,46 @@ function releaseInstanceLock () {
  */
 function sendToFirstInstance (data) {
   return new Promise((resolve) => {
+    let settled = false
+    const finish = (ok) => {
+      if (settled) return
+      settled = true
+      resolve(ok)
+    }
     const client = net.createConnection(socketPath, () => {
-      client.write(JSON.stringify(data))
+      client.write(JSON.stringify(data || {}))
       client.end()
     })
 
     client.on('error', () => {
       // No server listening, we are the first instance
-      resolve(false)
+      finish(false)
     })
 
     client.on('close', () => {
-      resolve(true)
+      finish(true)
     })
   })
+}
+
+/** Same reveal as tray menu 显示: restore, unhide, focus. */
+function showPrimaryWindow () {
+  const win = globalState.get('win')
+  if (win && !win.isDestroyed()) {
+    if (win.isMinimized()) {
+      win.restore()
+    }
+    win.setSkipTaskbar(false)
+    win.show()
+    win.focus()
+    return true
+  }
+  return false
+}
+
+function commandLineWantsTab (data) {
+  const argv = Array.isArray(data?.argv) ? data.argv : []
+  return argv.some(arg => /^(ssh|telnet|rdp|vnc|serial|spice|ftp|http|https|electerm):\/\//i.test(String(arg || '')))
 }
 
 /**
@@ -126,23 +158,21 @@ async function handleSingleInstance (progs) {
 
   // We are the primary instance, start socket server
   startSocketServer((data) => {
+    const shown = showPrimaryWindow()
     const win = globalState.get('win')
-    if (win && !win.isDestroyed()) {
-      if (win.isMinimized()) {
-        win.restore()
-      }
-      win.setSkipTaskbar(false)
-      win.show()
-      win.focus()
-      win.webContents.send('add-tab-from-command-line', data)
+    if (!shown) {
+      // Primary process alive without a window — ask create-app to rebuild via activate
+      try {
+        if (app.isReady()) {
+          app.emit('activate')
+        }
+      } catch (e) {}
       return
     }
-    // Primary process alive without a window — ask create-app to rebuild via activate
-    try {
-      if (app.isReady()) {
-        app.emit('activate')
-      }
-    } catch (e) {}
+    // Desktop relaunch only asks to show the existing window.
+    if (win && !win.isDestroyed() && commandLineWantsTab(data)) {
+      win.webContents.send('add-tab-from-command-line', data)
+    }
   })
 
   return true
@@ -152,5 +182,6 @@ module.exports = {
   handleSingleInstance,
   sendToFirstInstance,
   startSocketServer,
-  releaseInstanceLock
+  releaseInstanceLock,
+  showPrimaryWindow
 }

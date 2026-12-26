@@ -6,7 +6,7 @@
 const { resolve, dirname } = require('path')
 const fs = require('fs')
 const Datastore = require('@electerm/nedb')
-const { getResolvedDbPaths } = require('./db-paths-config')
+const { getResolvedDbPaths, migrateOpsUiConfigJson } = require('./db-paths-config')
 
 // Tables whose stored data values should be encrypted at rest
 const ENC_TABLES = new Set(['bookmarks', 'profiles', 'data', 'history', 'terminalCommandHistory', 'aiChatHistory'])
@@ -308,6 +308,8 @@ function createDb (appPath, defaultUserName, { enc, dec } = {}) {
     }
     return p
   }
+
+  migrateOpsUiConfigJson(localKvGet, localKvSet)
 
   return {
     dbAction,

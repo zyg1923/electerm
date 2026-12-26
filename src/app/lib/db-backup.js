@@ -40,7 +40,6 @@ function exportDbBackup (destDir, paths = {}) {
   const copies = []
   const mainSrc = resolved.mainDbPath || resolved.configuredMainDbPath
   const dataSrc = resolved.dataDbPath || resolved.configuredDataDbPath
-  const opsSrc = resolved.opsConfigJsonPath || resolved.configuredOpsConfigJsonPath
   const dbFolder = resolved.dbFolder
 
   if (mainSrc) {
@@ -49,14 +48,10 @@ function exportDbBackup (destDir, paths = {}) {
   if (dataSrc) {
     copies.push(safeCopy(dataSrc, resolve(folder, basename(dataSrc) || 'electerm_data.db')))
   }
-  if (opsSrc) {
-    copies.push(safeCopy(opsSrc, resolve(folder, basename(opsSrc) || 'ops-ui-config.json')))
-  }
-
   // NeDB / 额外文件：打包同目录下常见 electerm* 文件
   if (dbFolder && fs.existsSync(dbFolder)) {
     for (const name of fs.readdirSync(dbFolder)) {
-      if (!/^electerm/i.test(name) && name !== 'local-kv.json' && name !== 'ops-ui-config.json') {
+      if (!/^electerm/i.test(name) && name !== 'local-kv.json') {
         continue
       }
       const src = resolve(dbFolder, name)

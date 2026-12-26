@@ -26,7 +26,6 @@ import { debounce, isEmpty } from 'lodash-es'
 import toSimpleObj from '../common/to-simple-obj'
 import { refsStatic } from '../components/common/ref'
 import dataCompare from '../common/data-compare'
-import { saveOpsUiConfigToDisk } from '../components/ops/ops-ui-config'
 import { mergeDiaryEntryLists } from '../components/ops/ops-diary'
 
 function watchOpsLocalState (store) {
@@ -37,9 +36,6 @@ function watchOpsLocalState (store) {
 
   autoRun(() => {
     ls.setItemJSON(opsUiLsKey, store.opsUiState || {})
-    try {
-      saveOpsUiConfigToDisk()
-    } catch (e) {}
     return store.opsUiState
   }, func => debounce(func, 500)).start()
 

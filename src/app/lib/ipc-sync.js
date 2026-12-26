@@ -41,9 +41,7 @@ const dbApi = require('./db')
 const {
   getDefaultDbPaths,
   getResolvedDbPaths,
-  writeDbPathsConfig,
-  readOpsConfigJson,
-  writeOpsConfigJson
+  writeDbPathsConfig
 } = require('./db-paths-config')
 const { exportDbBackup } = require('./db-backup')
 
@@ -65,8 +63,6 @@ module.exports = {
       : getResolvedDbPaths()
     return exportDbBackup(destDir, paths || {})
   },
-  readOpsConfigJson: () => readOpsConfigJson(),
-  writeOpsConfigJson: (data) => writeOpsConfigJson(data),
   localKvGet: (key) => dbApi.localKvGet(key),
   localKvSet: (key, value) => dbApi.localKvSet(key, value),
   localKvRemove: (key) => dbApi.localKvRemove(key),

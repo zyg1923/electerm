@@ -59,6 +59,7 @@ function writeShortcut (desktop, exePath) {
     '$ErrorActionPreference = "Stop"',
     '$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:ELECTERM_LNK)',
     '$s.TargetPath = $env:ELECTERM_EXE',
+    '$s.Arguments = ""',
     '$s.WorkingDirectory = $env:ELECTERM_DIR',
     '$s.WindowStyle = 1',
     "$s.Description = 'electerm'",

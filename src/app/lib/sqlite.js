@@ -8,7 +8,7 @@ const { dirname } = require('path')
 const fs = require('fs')
 const uid = require('../common/uid')
 const { DatabaseSync } = require('node:sqlite')
-const { getResolvedDbPaths } = require('./db-paths-config')
+const { getResolvedDbPaths, migrateOpsUiConfigJson } = require('./db-paths-config')
 
 // Tables whose stored data values should be encrypted at rest
 const ENC_TABLES = new Set(['bookmarks', 'profiles', 'data', 'history', 'terminalCommandHistory', 'aiChatHistory'])
@@ -252,6 +252,8 @@ function createDb (appPath, defaultUserName, { enc, dec } = {}) {
     const rows = dbActionSync('localKv', 'find') || []
     return rows.map(r => r._id).filter(Boolean)
   }
+
+  migrateOpsUiConfigJson(localKvGet, localKvSet)
 
   function getDbPaths () {
     return {

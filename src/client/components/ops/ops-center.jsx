@@ -9,7 +9,6 @@ import { ot } from './ops-i18n'
 import { refsStatic } from '../common/ref'
 import FloatWindow from '../common/float-window'
 import { isStandaloneOpsWindow } from '../../common/standalone-ops'
-import { loadOpsUiConfigFromDisk } from './ops-ui-config'
 import './ops-center.styl'
 
 const LightCodePanel = lazy(() => import('./light-code-panel'))
@@ -97,8 +96,6 @@ export default auto(function OpsCenter () {
       close: () => store.closeOpsCenter()
     })
     store.loadOpsData?.().catch(err => console.error('loadOpsData', err))
-    // Prefer disk JSON when configured (Settings → 数据库路径)
-    try { loadOpsUiConfigFromDisk() } catch (e) {}
     if (standalone) {
       store.opsCenterVisible = true
       document.title = '运维中心'
